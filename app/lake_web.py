@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 import duckdb
+import dossier
 import lake_index as idx
 from lake_search import date_limits, detail, search_jobs
 import uvicorn
@@ -212,6 +213,7 @@ def api(route, q):
 
 
 def application():
+    connector = None if local else dossier.load(private, store, connect, feeds)
     html = (here / "lake.html").read_bytes()
     ds = Datasette(
         files=[str(path)],
@@ -260,6 +262,12 @@ def application():
             return await reply(200, {"ok": True})
         if local and headers.get(b"host", b"").split(b":")[0] != b"127.0.0.1":
             return await reply(403, {})
+        if route.startswith(dossier.PREFIX):
+            if connector is not None:
+                return await connector.handle(scope, headers, reply)
+            if route == dossier.PREFIX + "profiles" and scope["method"] == "GET":
+                return await reply(200, {"profiles": []})
+            return await reply(404, {})
         if scope["method"] != "GET":
             return await reply(405, {})
         if route == "/":

@@ -40,6 +40,7 @@ Board searches.html
 # Source catalogs may contain personal lists of employers
 sources.json
 boards.json
+dossier.json
 .venv/
 .venv-*/
 __pycache__/
