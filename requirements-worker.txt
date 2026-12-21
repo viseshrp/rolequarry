@@ -1,0 +1,4 @@
+-r requirements.txt
+Scrapy==2.20.0
+ats-scrapers==0.4.0
+playwright==1.66.1
