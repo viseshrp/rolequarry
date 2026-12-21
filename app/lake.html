@@ -14,6 +14,11 @@ button:disabled{opacity:.4;cursor:auto}label{font-size:15px}summary{cursor:point
 .tag{font-size:13px;background:#e6f2ee;color:#12564d;padding:2px 7px;border-radius:5px;display:inline-block}
 dialog{border:none;border-radius:12px;width:min(800px,96%);color:inherit;padding:24px;max-height:90vh;overflow-wrap:anywhere}dialog::backdrop{background:#001e22a6}
 #close{float:right;position:sticky;top:0}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}#raw{font:13px/1.5 monospace}
+#dossier{padding:14px;border:1px solid #b8c6c3;border-radius:10px;background:#f6faf9;margin:14px 0}
+#dossier p{font-size:15px;color:#345659}
+#dossier button:first-child{background:#00695f;color:white}
+#dossier select:disabled{opacity:1;background:transparent;border:none;padding:0}
+#dossier a{font-weight:600}
 #fit{background:#eaf5ef;border-radius:8px;padding:12px}#fit:empty{display:none}
 nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin-left:auto}
 [hidden]{display:none!important}
@@ -95,7 +100,7 @@ nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin
 </main>
 <dialog id="detail" aria-labelledby="heading">
  <button id="close">Close</button><h2 id="heading"></h2><div id="sub"></div>
- <p class="row" id="links"></p><div id="fit"></div>
+ <p class="row" id="links"></p><section id="dossier" aria-live="polite" hidden></section><div id="fit"></div>
  <pre id="body"></pre>
  <details id="more"><summary>Original fields and provenance</summary><pre id="raw"></pre></details>
 </dialog>
@@ -145,7 +150,117 @@ function showFit(g,layer){
   for(const line of text)append($('fit'),'p',line)
  }
 }
-async function openJob(j){
+let dossierRefresh, dossierSerial=0
+const dossierProfiles=get('/api/dossier/profiles').then(data=>data.profiles||[]).catch(()=>[])
+function accountName(person){
+ return Array.from(fields.person.options).find(o=>o.value===person)?.textContent||person
+}
+function rememberJob(j,person){
+ const filters=Array.from(form.querySelectorAll('[name]')).map(e=>
+  [e.name,e.type==='checkbox'?e.checked:e.value])
+ sessionStorage.setItem('rq-return',JSON.stringify({j,person,filters,view,start,mode:collection()}))
+}
+async function dossierFor(j,me,preferred){
+ const box=$('dossier')
+ box.hidden=true
+ dossierRefresh=null
+ if(!j.url||j.layer==='Source text'||j.kind==='Document')return
+ const profiles=await dossierProfiles
+ if(me!==detailRequest||!profiles.length)return
+ const shared=j.person==='shared'
+ if(!shared&&!profiles.includes(j.person))return
+ box.replaceChildren()
+ box.hidden=false
+ const top=append(box,'div','','row')
+ append(top,'b','Dossier')
+ const who=append(top,'select','')
+ who.setAttribute('aria-label','Dossier account')
+ for(const profile of profiles){
+  if(shared||j.person===profile)append(who,'option',accountName(profile)).value=profile
+ }
+ if(!shared)who.disabled=true
+ if(shared&&profiles.includes(preferred))who.value=preferred
+ const message=append(box,'p','')
+ const controls=append(box,'div','','row')
+ const key=new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id})
+ function button(label,action){
+  const b=append(controls,'button',label)
+  b.onclick=()=>run(action)
+ }
+ let busy=false
+ async function run(action){
+  if(me!==detailRequest||busy)return
+  busy=true
+  who.disabled=true
+  controls.replaceChildren()
+  const serial=++dossierSerial
+  const person=who.value
+  message.textContent=action==='save'?'Saving draft…':'Checking Dossier…'
+  try{
+   const response=await fetch('/api/dossier/'+action+'/'+encodeURIComponent(person)+'?'+key,{
+    method:'POST',headers:{'X-RoleQuarry':'1'},cache:'no-store'
+   })
+   const data=await response.json()
+   if(me!==detailRequest||serial!==dossierSerial)return
+   if(response.status===401||action==='disconnect'){
+    message.textContent='Sign in to check existing applications or save an unsent draft.'
+    button('Connect '+accountName(person)+' to Dossier','connect')
+   }else if(!response.ok){
+    message.textContent=data.error||'Dossier is unavailable.'
+    button('Refresh status','status')
+    button('Disconnect','disconnect')
+   }else if(action==='connect'){
+    rememberJob(j,person)
+    location.assign(data.url)
+   }else{
+    if(data.application){
+     message.textContent=data.application.status+' · Open this application to write a résumé or cover letter.'
+     const a=append(controls,'a','Open in Dossier ↗')
+     a.href=data.application.url
+     a.target='_blank'
+     a.rel='noopener noreferrer'
+    }else{
+     message.textContent='Save the posting and original link as a draft. Nothing will be sent.'
+     button('Save to Dossier','save')
+    }
+    button('Refresh status','status')
+    button('Disconnect','disconnect')
+   }
+  }catch{
+   if(me===detailRequest){
+    message.textContent='Could not confirm the request. Check Dossier before retrying.'
+    button('Refresh status','status')
+   }
+  }finally{
+   busy=false
+   who.disabled=!shared
+  }
+ }
+ who.onchange=()=>run('status')
+ dossierRefresh=()=>run('status')
+ await run('status')
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&$('detail').open)dossierRefresh?.()
+})
+function restoreSearch(){
+ if(!['#dossier-connected','#dossier-cancelled'].includes(location.hash))return search()
+ history.replaceState(null,'',location.pathname)
+ const saved=sessionStorage.getItem('rq-return')
+ sessionStorage.removeItem('rq-return')
+ if(!saved)return search()
+ const state=JSON.parse(saved)
+ view=state.view
+ if(view!=='active')$(view).value=state.mode
+ for(const [name,value] of state.filters){
+  const el=fields.namedItem(name)
+  if(el?.type==='checkbox')el.checked=value
+  else if(el)el.value=value
+ }
+ search(state.start)
+ openJob(state.j,state.person)
+}
+async function openJob(j,preferred){
  const me=++detailRequest
  $('heading').textContent=j.title||'Saved record'
  $('sub').textContent=join(j.employer,j.location,j.source)
@@ -155,6 +270,7 @@ async function openJob(j){
  $('detail').showModal()
  $('detail').scrollTop=0
  original($('links'),j.url)
+ dossierFor(j,me,preferred)
  try{
   const data=await get('/api/detail?'+new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id}))
   if(me!==detailRequest)return
@@ -239,5 +355,5 @@ get('/api/status').then(s=>{
  $('stats').textContent=fmt(s.active)+' active across both profiles'
  $('stamp').textContent=join(s.state,'Eastern date '+s.asof,...s.journals.map(j=>j.person+' through '+j.latest.slice(0,10)))
 }).catch(()=>{$('stats').textContent=''})
-search()
+restoreSearch()
 </script></html>

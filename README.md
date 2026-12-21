@@ -40,6 +40,8 @@ An active result means the latest saved description meets the date and link chec
 
 ## Run the services
 
+The optional [Dossier integration](docs/dossier.md) saves a selected job as an unsent draft in the signed-in account. Reopen the job to see the current status or continue writing documents in Dossier.
+
 See the [Compose guide](docs/hosting.md) to initialize empty libraries and opt into scheduled crawling. The default deployment binds the three web interfaces to loopback. **Anyone who can reach the interfaces can read both profiles.** Keep them private. Transfers between services use separate reader and writer tokens.
 
 For LinkedIn, Glassdoor and Indeed, `python app/board_searches.py` generates a page of manual search links. It never signs into accounts or submits an application.
