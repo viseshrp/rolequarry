@@ -1,0 +1,82 @@
+name: rolequarry
+
+x-common: &common
+  user: "${RQ_UID:-1000}:${RQ_GID:-1000}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=96m"]
+  logging:
+    driver: local
+    options: {max-size: "5m", max-file: "2"}
+
+x-library: &library
+  <<: *common
+  build: {context: ., target: hub}
+  mem_limit: 512m
+  healthcheck: &healthy
+    test: ["CMD", "python", "health.py"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 12s
+
+services:
+  developer:
+    <<: *library
+    environment: {PERSON: developer}
+    ports: ["127.0.0.1:8137:8443"]
+    volumes: ["./var/developer/data:/data", "./var/developer/private:/private:ro"]
+
+  product:
+    <<: *library
+    environment: {PERSON: product}
+    ports: ["127.0.0.1:8138:8443"]
+    volumes: ["./var/product/data:/data", "./var/product/private:/private:ro"]
+
+  lake:
+    <<: *common
+    build: {context: ., target: lake}
+    ports: ["127.0.0.1:8139:8443"]
+    volumes: ["./var/archive:/store", "./var/lake:/private:ro", "./var/outbox:/receipts:ro"]
+    depends_on:
+      developer: {condition: service_healthy}
+      product: {condition: service_healthy}
+    environment: {TZ: America/New_York, CERT_FILE: /private/lake.crt}
+    healthcheck: *healthy
+    mem_limit: 1800m
+    cpus: 2
+
+  renderer:
+    <<: *common
+    profiles: [crawl]
+    build: {context: ., target: renderer}
+    network_mode: none
+    init: true
+    volumes: ["./var/browser:/browser"]
+    mem_limit: 1024m
+    cpus: 1.0
+    pids_limit: 192
+    healthcheck:
+      test: ["CMD", "python", "render_server.py", "health"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+
+  crawler:
+    <<: *common
+    profiles: [crawl]
+    build: {context: ., target: worker}
+    depends_on:
+      lake: {condition: service_healthy}
+      renderer: {condition: service_healthy}
+    volumes: ["./var/outbox:/data", "./var/writer:/private:ro", "./var/browser:/browser:ro"]
+    mem_limit: 2100m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "python", "schedule.py", "health"]
+      interval: 1m
+      timeout: 8s
+      retries: 3
