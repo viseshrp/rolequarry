@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoleQuarry · Library</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163343;background:#f4f6f7;font:15px/1.5 system-ui,sans-serif}header{background:#092e3c;color:white;padding:16px 4%;display:flex;align-items:center;gap:20px;flex-wrap:wrap}header strong{font-size:21px}header a{color:#94e8cf}#who{margin-right:auto}a{color:#006456}button,input,select{font:inherit;color:inherit;border:1px solid #c7d5db;background:white;padding:10px;border-radius:7px;min-width:0}button{cursor:pointer}button:hover{background:#e3f0ee}form,.note{display:flex;gap:9px;flex-wrap:wrap;margin:16px 4%}input{flex:1;min-width:210px}#q{padding-left:14px}form button{background:#076755;color:white}form button:hover{background:#075849}.note{justify-content:space-between;font-size:13px;color:#42606c}main{margin:0 4%;display:grid;grid-template-columns:minmax(265px,34%) 1fr;gap:16px}#list,article{height:calc(100vh - 236px);min-height:350px;overflow:auto}#list>button{display:block;text-align:left;width:100%;margin:0 0 7px;padding:15px}button small,button b{display:block}button small{color:#556c77;margin-top:6px}#list .selected{border-color:#067358;box-shadow:inset 4px 0 #067358;background:#ebfaf5}article{background:white;border:1px solid #d5e0e2;border-radius:9px;padding:24px 4%;overflow-wrap:anywhere}h1{font-size:25px;line-height:1.25;margin:9px 0}#links{display:flex;gap:16px;flex-wrap:wrap}pre{font:inherit;white-space:pre-wrap}#source{font:12px/1.6 monospace}summary{cursor:pointer;color:#006456}#meta{font-size:13px;color:#536775}#pager{margin:8px 4%}#pager button{padding:5px 12px}#back{display:none}#badge{color:#065f50;font-weight:600}#url{font-size:13px}#run{color:#a7e4d0;font-size:13px}
+@media(max-width:810px){header{gap:10px}form{margin:10px 3%}form>*{flex:1 1 40%}main{display:block}#list{height:auto}#back{display:block;margin-bottom:20px}article{display:none}body.open article{display:block;height:auto}body.open #list,body.open form,body.open #pager,body.open .note{display:none}h1{font-size:21px}}
+</style></head><body>
+<header><strong>RoleQuarry · Library</strong><span id="who"></span><span id="run"></span><a href="/data/">Datasette</a></header>
+<details style="margin:12px 4%"><summary id="phase">Daily source coverage</summary>
+<p id="plan"></p><p>Requests include retries. Board candidates are matching feed records before deduplication and employer checks. Active results require a future closing date or, if none is available, a posting date within 90 days. LinkedIn and Glassdoor are checked separately.</p>
+<div style="max-height:320px;overflow:auto"><table style="width:100%;text-align:left;border-spacing:10px"><thead><tr><th>Source</th><th>Successful checks</th><th>Board candidates</th><th>Other outcomes</th></tr></thead><tbody id="outcomes"></tbody></table></div></details>
+<form id="filters">
+<input type="search" id="q" placeholder="Search company, title, skills or description" aria-label="Search">
+<select id="geo" aria-label="Location"><option value="">All locations</option></select>
+<select id="pm" aria-label="Product management" hidden><option value="">All roles</option><option value="all">Product management</option><option value="Priority">PM · Priority</option><option value="Related">PM · Related</option><option value="Check seniority">PM · Check seniority</option></select>
+<select id="kind" aria-label="Evidence"><option value="">All sources</option><option>Employer</option><option>Job board</option><option>Card</option><option>Review</option></select>
+<select id="collection" aria-label="Collection"><option value="">All collections</option></select>
+<select id="mode" aria-label="History"><option value="latest">Latest per URL</option><option value="recent">Latest crawl</option><option value="all">All snapshots</option></select><button>Search</button></form>
+<div class="note"><span id="count" role="status">Loading…</span><span>Archived observations · Check availability before applying</span></div>
+<main><div id="list"></div><article id="detail"><button id="back">← Results</button><span id="badge"></span><h1 id="title"></h1><strong id="company"></strong><p id="meta"></p>
+<div id="links"><a id="original" target="_blank" rel="noreferrer">Open original ↗</a><a id="download" download>Download full record</a><button id="versions">History</button></div>
+<p id="url"></p><details id="details"><summary>Original fields and capture</summary><pre id="source"></pre></details><pre id="body"></pre></article></main>
+<div id="pager"><button id="prev">← Previous</button> <button id="next">Next →</button> <button id="clear">Reset</button></div>
+<script>
+const el=id=>document.getElementById(id),txt=(id,v)=>el(id).textContent=v||'',fields=['q','geo','pm','kind','collection','mode']
+let offset=0,historyId='',serial=0,item=0
+async function get(url){const r=await fetch(url);if(!r.ok)throw Error('Request failed. Reload the page.');return r.json()}
+function error(e){txt('count',e.message)}
+async function show(id,open){
+ const seq=++item, r=await get('/record/'+id);if(seq!==item)return
+ for(const b of el('list').children)b.classList.toggle('selected',b.dataset.id==id)
+ txt('badge',r.evidence+' · '+r.kind+' · '+r.record);txt('title',r.title);txt('company',r.employer+' · '+r.location)
+ txt('meta',[r.category,r.source,'Checked '+r.checked,r.expiry?'Deadline or feed expiry '+r.expiry:'',r.collection].filter(Boolean).join(' · '))
+ txt('url',r.url);el('original').hidden=!/^https?:\/\//i.test(r.url);if(!el('original').hidden)el('original').href=r.url
+ el('download').href='/download/'+id;el('details').open=false;txt('source',r.raw_json+(r.capture?'\n\n'+r.capture:''))
+ txt('body',(r.kind==='Card'?'Historical job card. A full description was not saved for this record.\n\n':'')+r.description)
+ const pm=r.product_review
+ if(pm)el('meta').textContent+=' · PM screen · '+[pm.tier,...pm.duties,...pm.themes,pm.check].join(' · ')+(r.published?' · Posted '+r.published:'')
+ el('versions').onclick=()=>{historyId=r.posting;offset=0;search().catch(error)}
+ el('detail').scrollTop=0;if(open){document.body.classList.add('open');if(innerWidth<=810)scrollTo(0,0)}
+}
+async function search(){
+ const seq=++serial, q=new URLSearchParams({offset,history:historyId});for(const k of fields)q.set(k,el(k).value)
+ if(q.get('mode')==='recent'){q.set('recent','1');q.set('mode','all')}
+ const r=await get('/search?'+q);if(seq!==serial)return
+ document.body.classList.remove('open');txt('count',(historyId?'History · ':'')+r.count.toLocaleString()+' matches · '+r.total.toLocaleString()+' saved records')
+ el('prev').disabled=offset===0;el('next').disabled=offset+30>=r.count;el('list').replaceChildren();el('list').scrollTop=0
+ el('detail').hidden=!r.rows.length
+ for(const x of r.rows){
+ const b=document.createElement('button');b.dataset.id=x.id
+ for(const [tag,v] of [['b',x.title],['span',x.employer],['small',x.location],['small',x.evidence+' · '+x.checked.slice(0,10)]]){const c=document.createElement(tag);c.textContent=v;b.append(c)}
+ b.onclick=()=>show(x.id,true).catch(error);el('list').append(b)}
+ if(r.rows.length)await show(r.rows[0].id,false)
+}
+function reset(){offset=0;historyId='';search().catch(error)}
+el('filters').onsubmit=e=>{e.preventDefault();reset()}
+for(const k of fields.slice(1))el(k).onchange=reset
+el('prev').onclick=()=>{offset=Math.max(0,offset-30);search().catch(error)}
+el('next').onclick=()=>{offset+=30;search().catch(error)}
+el('back').onclick=()=>document.body.classList.remove('open')
+el('clear').onclick=()=>{el('filters').reset();reset()}
+get('/coverage').then(r=>{
+ const sum=v=>Object.values(v).reduce((a,b)=>a+b,0).toLocaleString()
+ const p=r.planned
+ txt('phase','Daily source coverage · '+r.phase+' · '+(r.updated||''))
+ if(p.original_ats_boards)txt('plan','Starting list · '+sum(p.original_ats_boards)+' board addresses and '+p.detail_pages.toLocaleString()+' posting URLs. NC priority · '+sum(p.nc_ats_boards)+' boards and '+p.nc_detail_pages.toLocaleString()+' URLs. New discoveries are added during the run.')
+ for(const name of [...new Set([...Object.keys(r.outcomes),...Object.keys(r.board_candidates||{})])].sort()){
+ const d=r.outcomes[name]||{}
+ const tr=document.createElement('tr')
+ for(const v of [name,d.ok||0,r.board_candidates?.[name]||'—',Object.entries(d).filter(([k])=>k!=='ok').map(([k,n])=>n+' '+k).join(', ')||'—']){
+ const td=document.createElement('td');td.textContent=v;tr.append(td)}
+ el('outcomes').append(tr)}
+}).catch(()=>txt('phase','Coverage unavailable'))
+get('/info').then(r=>{txt('who',r.name);txt('run',r.run)
+for(const k of ['collection','geo'])for(const v of r[k])el(k).add(new Option(v,v))
+el('pm').hidden=r.name!=='Product'
+const params=new URLSearchParams(location.search)
+for(const k of ['geo','pm','mode'])if(!el(k).hidden&&[...el(k).options].some(o=>o.value===params.get(k)))el(k).value=params.get(k)
+reset()}).catch(error)
+</script></body></html>
