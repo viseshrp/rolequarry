@@ -1,0 +1,36 @@
+# Runtime data and credentials
+var/
+.env
+.env.*
+!.env.example
+**/private/
+**/outbox/
+**/mirror/
+**/store/
+**/journal/
+**/recovery/
+**/backups/
+*.sqlite*
+*.db*
+*.jsonl*
+*.parquet
+*.csv
+*.gz
+*.zip
+*.pem
+*.crt
+*.key
+*.p12
+*.log
+*.pdf
+*.docx
+Board searches.html
+# Source catalogs may contain personal lists of employers
+sources.json
+boards.json
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.DS_Store
