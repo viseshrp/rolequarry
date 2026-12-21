@@ -1,0 +1,57 @@
+# RoleQuarry
+
+**A self-hosted job search archive that keeps the posting after the link goes dark.**
+
+Search job descriptions, compare past captures and open the original posting from one place. RoleQuarry keeps the fields it received, the source URL and a record of when it saw the job. A partial capture stays labeled as a card.
+
+The example setup has two profiles. Developer looks for backend and software roles. Product covers product management, business analysis and client-facing work. Both prioritize North Carolina and US remote openings.
+
+## Try it locally
+
+Use Python 3.12 with SQLite FTS5 on macOS or Linux. From a fresh checkout, run
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python app/quarry.py demo
+```
+
+Open [RoleQuarry](http://127.0.0.1:18139/) or [Datasette](http://127.0.0.1:18139/data/). The demo uses a temporary directory, four fictional job snapshots and one Parquet row. It makes no crawler requests.
+
+1. Search for **Python** and open a result. Expand **Original fields and provenance** to see what was saved.
+2. Select **Active · 90 days**. The older engineering listing drops out. Switch back to history to find it again.
+3. Clear the filters, select **Raw provider feeds**, and search for **Cary** to see a record queried directly from Parquet.
+
+Stop the demo with Ctrl+C. For a persistent archive, follow [Import your own data](docs/import.md).
+
+## How it works
+
+| Component | What it does |
+| --- | --- |
+| [Collector](app/collect.py) | Scrapy discovers employer pages, ATS feeds, sitemaps and regional listings. A separate Playwright process renders eligible JavaScript pages. |
+| [Working libraries](app/hub.py) | Each profile keeps searchable snapshots and an ordered list of observations. The weekly cleanup applies here. |
+| [Shared archive](app/lake_index.py) | SQLite and FTS5 index titles, descriptions, URLs and provenance. Replayed batches are checked by digest. |
+| [Feed explorer](app/lake_web.py) | DuckDB queries imported Parquet files. The web app also serves Datasette at `/data/`. |
+
+An active result means the latest saved description meets the date and link checks. A company can close a posting before the published deadline. Confirm availability, location and attendance requirements with the employer.
+
+## Run the services
+
+See the [Compose guide](docs/hosting.md) to initialize empty libraries and opt into scheduled crawling. The default deployment binds the three web interfaces to loopback. **Anyone who can reach the interfaces can read both profiles.** Keep them private. Transfers between services use separate reader and writer tokens.
+
+For LinkedIn, Glassdoor and Indeed, `python app/board_searches.py` generates a page of manual search links. It never signs into accounts or submits an application.
+
+## Development
+
+```sh
+python -m pip install -r requirements-worker.txt
+python -m unittest discover -s tests
+docker compose --profile crawl config --quiet
+```
+
+The tests use temporary databases and disposable local HTTPS servers. They require OpenSSL with `req -addext` support. No personal account, real posting or third-party crawl is needed.
+
+## License
+
+[MIT](LICENSE). The license covers this code. Imported job posts and provider datasets remain subject to their own terms.
