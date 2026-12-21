@@ -88,7 +88,9 @@ class RegionalTests(unittest.TestCase):
 
     def test_locations(self):
         self.assertIn(("Charlotte", "NC"), list(regional.places("Charlotte, North Carolina, US")))
-        self.assertIn(("Raleigh", "NC"), list(regional.places("710 Branch St, Raleigh, NC, 27610")))
+        self.assertIn(
+            ("Raleigh", "NC"), list(regional.places("Example Office, Raleigh, NC, 00000"))
+        )
         self.assertNotIn(("Durham", "NC"), list(regional.places("Durham, NH")))
         self.assertEqual(list(regional.places("Remote, US")), [])
         self.assertIn(("Portland", "OR"), list(regional.places("Portland, OR")))

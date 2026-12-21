@@ -23,7 +23,19 @@ var/
 *.p12
 *.log
 *.pdf
+*.doc
 *.docx
+*.odt
+*.rtf
+*.pages
+*.eml
+*.msg
+*.vcf
+resumes/
+# Original job payloads and assessments downloaded from the web views
+posting-[0-9]*.json
+record-[0-9]*.json
+job-[0-9]*.json
 Board searches.html
 # Source catalogs may contain personal lists of employers
 sources.json
