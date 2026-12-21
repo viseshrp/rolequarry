@@ -35,7 +35,9 @@ Visit [the search page](http://127.0.0.1:18139/). Use `product` instead of `deve
 
 Every line needs a job title. Include the full description, source URL, publication date, observation time and any known closing date. Use ISO dates and consistent UTC timestamps. Extra fields are saved in the original record. Missing text remains missing. A malformed row rolls back the file. Reimporting the same bytes for the same profile and layer adds nothing.
 
-The default layer is `Library`. Use `--layer Browser` for a browser capture or `--layer Assessment` for a review. Reviews can include an `assessment` object with `grade`, `reason`, `pitch`, `cautions` and `status`. See `python app/quarry.py import-jsonl --help` for all layers. The opening list shows library entries. Use the collection filter to browse other layers.
+The default layer is `Library`. Use `--layer Browser` for a browser capture or `--layer Assessment` for a review. Reviews can include an `assessment` object with `grade`, `reason`, `pitch`, `cautions` and `status`. See `python app/quarry.py import-jsonl --help` for all layers. Put reports and other documents in `--layer "Source text"`. Those records are searchable only in **Archive** and Datasette. Choose **Job History** to browse prior captures, including expired and partial jobs.
+
+Use the same posting URL or explicit `posting` identifier for an assessment and its job within a profile. The search joins on profile and posting ID, so a review never follows a matching title into another profile. Posting dates are inclusive. Setting either date excludes undated snapshots.
 
 ## Parquet
 

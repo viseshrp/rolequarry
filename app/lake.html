@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RoleQuarry · Shared archive</title>
+<title>RoleQuarry · Job search</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#172d31;font:16px/1.5 system-ui,sans-serif}
 header{background:#103436;color:white}main,header>div{max-width:1160px;margin:auto;padding:24px 4%}header>div{display:flex;align-items:center;justify-content:space-between}
@@ -8,7 +8,7 @@ b{font-weight:650}a{color:#096666;text-underline-offset:3px}header a{color:#bbeb
 p{margin:8px 0}small,#stats,#hint,#page{font-size:14px;color:#516568}form{background:white;border:1px solid #cddbd5;padding:16px;border-radius:12px;margin:20px 0 12px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}input,button,select{font:inherit;color:inherit;padding:10px 12px;border:1px solid #b8c6c3;border-radius:7px;background:white;min-width:0}
 input[type=search]{flex:1 0 45%;width:100%}button{cursor:pointer}button:hover,summary:hover{color:#02675a;background:#edfaf7}button[type=submit]{background:#00695f;color:white;border-color:#00695f}
-button:disabled{opacity:.4;cursor:auto}label{font-size:15px}summary{cursor:pointer;font-size:14px;color:#00695f}details{margin-top:12px}#filters{margin-top:10px}#filters input{width:22%;flex:auto}
+button:disabled{opacity:.4;cursor:auto}label{font-size:15px}summary{cursor:pointer;font-size:14px;color:#00695f}details{margin-top:12px}#filters{margin-top:10px}
 #list{display:grid;gap:9px;margin:16px 0}article{padding:14px 18px;background:white;border:1px solid #d6dfd9;border-radius:9px;overflow-wrap:anywhere}
 .title{display:block;font-size:18px;font-weight:650;text-align:left;padding:0;border:0;color:#075f58}
 .tag{font-size:13px;background:#e6f2ee;color:#12564d;padding:2px 7px;border-radius:5px;display:inline-block}
@@ -16,74 +16,228 @@ dialog{border:none;border-radius:12px;width:min(800px,96%);color:inherit;padding
 #close{float:right;position:sticky;top:0}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}#raw{font:13px/1.5 monospace}
 #fit{background:#eaf5ef;border-radius:8px;padding:12px}#fit:empty{display:none}
 nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin-left:auto}
-@media(max-width:680px){#filters input{width:44%}input[type=search]{flex-basis:100%}form{padding:12px}select{flex:auto}dialog{padding:16px}#page{margin:0}}
+[hidden]{display:none!important}
+#stats{color:#d6eee7;text-align:right}
+#views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:18px}
+#views button{font-weight:600}
+#views [aria-pressed=true]{background:#103436;color:white;border-color:#103436}
+#scope{margin-bottom:12px}
+#filters{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#filters input{width:100%;display:block;margin-top:4px;min-height:44px}
+#filters label{font-size:14px}
+#filters input[type=date]{max-width:100%;padding-inline:6px}
+.title{margin-top:6px}
+#fit h3{margin:0 0 10px}
+#fit h3:not(:first-child){margin-top:20px}
+#stamp{font-size:14px;color:#516568}
+@media(max-width:680px){
+ #views,#filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #views button{padding-inline:4px}
+ #stats{max-width:60%}
+ input[type=search]{flex-basis:100%}
+ form{padding:12px}
+ select{flex:auto;max-width:100%}
+ dialog{padding:16px}
+ #page{margin:0}
+}
+@media(max-width:380px){#filters{grid-template-columns:1fr}}
 </style>
-<header><div><b>RoleQuarry &nbsp; / &nbsp; Shared archive</b><a href="/data/">Datasette ↗</a></div></header>
-<main><h1>Search job history</h1><div id="stats" aria-live="polite">Reading archive…</div>
+<header><div><b>RoleQuarry</b><span id="stats" aria-live="polite"></span></div></header>
+<main>
+<h1>Job search</h1>
+<nav id="views" aria-label="Views">
+ <button data-view="active" aria-pressed="true">Active Jobs</button>
+ <button data-view="history" aria-pressed="false">Job History</button>
+ <button data-view="assessments" aria-pressed="false">Assessments</button>
+ <button data-view="archive" aria-pressed="false">Archive</button>
+</nav>
 <form id="form">
-<div class="row"><input name="q" type="search" aria-label="Search" placeholder="Title, employer, skills or original URL">
-<select name="mode" aria-label="Collection"><option value="history">All saved history</option><option value="active">Active · 90 days</option><option>Library</option><option value="Assessment">Product assessments</option><option value="BA review">BA reassessments</option><option>Browser</option><option>Weekly</option><option>Queue</option><option>Discovery</option><option>Recovery</option><option value="Source text">Reports &amp; evidence</option><option value="feeds">Raw provider feeds</option></select>
-<select name="person" aria-label="Profile"><option value="">All profiles</option><option value="developer">Developer</option><option value="product">Product</option><option value="shared">Shared</option></select>
-<button type="submit">Search</button></div>
-<div class="row" style="margin-top:12px"><label><input type="checkbox" name="nc"> North Carolina</label><label id="deep" hidden><input type="checkbox" name="deep"> Search feed descriptions too</label><button type="reset">Clear</button><span id="page" aria-live="polite"></span></div>
-<details><summary>Filter by field</summary><div class="row" id="filters"><input name="title" placeholder="Job title" aria-label="Job title"><input name="employer" placeholder="Employer" aria-label="Employer"><input name="location" placeholder="City or state" aria-label="City or state"><input name="source" placeholder="Source" aria-label="Source"></div></details>
+ <div class="row" id="scope" hidden>
+  <select id="history" aria-label="Job collection" hidden>
+   <option value="history">All saved jobs</option><option>Library</option><option>Browser</option>
+   <option>Weekly</option><option>Queue</option><option>Discovery</option><option>Recovery</option>
+  </select>
+  <select id="assessments" aria-label="Assessment type" hidden>
+   <option value="assessments">All assessments</option>
+   <option value="Assessment">Product assessments</option><option value="BA review">BA reassessments</option>
+  </select>
+  <select id="archive" aria-label="Archive collection" hidden>
+   <option value="Source text">Reports &amp; evidence</option><option value="feeds">Raw provider feeds</option>
+  </select>
+  <a href="/data/" id="datasets" hidden>Explore all tables in Datasette ↗</a>
+ </div>
+ <div class="row">
+  <input name="q" type="search" aria-label="Search terms" placeholder="Title, company, skills or URL">
+  <select name="person" aria-label="Profile"><option value="">All profiles</option><option value="developer">Developer</option><option value="product">Product</option><option value="shared">Shared</option></select>
+  <button type="submit">Search</button>
+ </div>
+ <div class="row" style="margin-top:12px">
+  <label><input type="checkbox" name="nc"> North Carolina</label>
+  <label id="deep" hidden><input type="checkbox" name="deep"> Include feed descriptions</label>
+  <button type="reset">Clear</button><span id="page" aria-live="polite"></span>
+ </div>
+ <details id="advanced">
+  <summary>Role, company, location, source and dates</summary>
+  <div id="filters">
+   <label>Role<input name="title" placeholder="Job title"></label>
+   <label>Company<input name="employer" placeholder="Employer"></label>
+   <label>Location<input name="location" placeholder="City or state"></label>
+   <label>Source<input name="source" placeholder="Site or provider"></label>
+   <label>Posted from<input name="posted_from" type="date"></label>
+   <label>Posted through<input name="posted_to" type="date"></label>
+  </div>
+ </details>
 </form>
-<div id="hint"></div><p><button id="swap">Search these terms in raw provider feeds</button></p><section id="list"></section><nav class="row"><button id="prev">← Previous</button><button id="next">Next →</button></nav>
+<div id="hint"></div>
+<section id="list" aria-label="Results"></section>
+<nav class="row" aria-label="Result pages"><button id="prev">← Previous</button><button id="next">Next →</button></nav>
 <p id="stamp"></p>
 </main>
-<dialog id="detail"><button id="close">Close</button><h2 id="heading"></h2><div id="sub"></div><p class="row" id="links"></p><div id="fit"></div>
-<pre id="body"></pre><details id="more"><summary>Original fields and provenance</summary><pre id="raw"></pre></details></dialog>
+<dialog id="detail" aria-labelledby="heading">
+ <button id="close">Close</button><h2 id="heading"></h2><div id="sub"></div>
+ <p class="row" id="links"></p><div id="fit"></div>
+ <pre id="body"></pre>
+ <details id="more"><summary>Original fields and provenance</summary><pre id="raw"></pre></details>
+</dialog>
 <script>
-const $=id=>document.getElementById(id), form=$('form'), fmt=n=>n.toLocaleString(), fields=form.elements;
-let start=0,request=0,download;
-function append(p,t,s,c){let e=document.createElement(t);e.textContent=s;if(c)e.className=c;p.append(e);return e}
-async function get(url){const r=await fetch(url);if(!r.ok)throw Error('Request failed. Retry or narrow the search.');return r.json()}
-function original(p,url){try{const u=new URL(url);if(!['https:','http:'].includes(u.protocol))return;let a=append(p,'a','Original posting ↗');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}catch{}}
-function join(...s){return s.filter(Boolean).join(' · ')}
-async function openJob(j){
- $('heading').textContent=j.title||'Saved record';$('sub').textContent=join(j.employer,j.location,j.source);$('body').textContent='Loading…';$('more').open=false
- for(let k of ['links','fit','raw'])$(k).replaceChildren()
- $('detail').showModal();$('detail').scrollTop=0;original($('links'),j.url)
+const $=id=>document.getElementById(id), form=$('form'), fmt=n=>n.toLocaleString(), fields=form.elements
+let view='active',start=0,request=0,detailRequest=0,download
+function append(p,t,s,c){
+ const e=document.createElement(t)
+ e.textContent=s
+ if(c)e.className=c
+ p.append(e)
+ return e
+}
+async function get(url){
+ const r=await fetch(url)
+ if(!r.ok)throw Error('Search failed. Check your filters and retry.')
+ return r.json()
+}
+function original(p,url){
  try{
- const data=await get('/api/detail?'+new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id}))
- $('body').textContent=data.body||'The source saved a card or metadata only. See the original fields below.'
- if(data.review){let g=data.review;for(let [name,s] of [['Fit',g.grade],['Why',g.reason],['Highlight',g.pitch],['Check',g.check],['Status when reviewed',g.status]])if(s){append($('fit'),'b',name);append($('fit'),'p',s)}}
- const s=JSON.stringify(data,null,2);$('raw').textContent=s
- if(data.record.assessment){const a=data.record.assessment;for(const [key,text] of [['Assessment',a.current],['Reason',a.reason],['Check',a.check_or_gap],['Résumé evidence',a.resume_support]])if(text){append($('fit'),'b',key);append($('fit'),'p',typeof text==='string'?text:JSON.stringify(text))}}
- if(data.record.links)for(const link of [...new Set(data.record.links)])original($('links'),link)
- if(download)URL.revokeObjectURL(download);download=URL.createObjectURL(new Blob([s],{type:'application/json'}))
- let a=append($('links'),'a','Save full record');a.href=download;a.download='job-'+(j.id||j.row)+'.json'
- }catch(e){$('body').textContent=e.message}
+  const u=new URL(url)
+  if(!['https:','http:'].includes(u.protocol))return
+  const a=append(p,'a','Original posting ↗')
+  a.href=u.href
+  a.target='_blank'
+  a.rel='noopener noreferrer'
+ }catch{}
 }
-function mode(){
- let raw=fields.mode.value==='feeds';fields.person.disabled=raw;$('deep').hidden=!raw
- $('swap').textContent=raw?'Return to saved history':'Search these terms in raw provider feeds'
- $('hint').textContent=raw?'Worldwide feed snapshots include duplicates and stale postings. Search title, employer, location and source. Description searches can take longer.':
- fields.mode.value==='active'?'Latest library version per person and posting, with a description, a posting date within 90 days and no known past deadline. Confirm availability with the employer.':
- fields.mode.value==='Assessment'?'241 product assessments cover 308 saved job versions. Open a result for the fit, résumé highlights and caveats.':
- 'The opening list shows library snapshots. Search covers descriptions, cards, assessments, queues and discovery records. Use raw provider feeds for worldwide snapshots.'
+function join(...s){return s.filter(Boolean).join(' · ')}
+function showFit(g,layer){
+ if(!g)return
+ const evidence=g.posting_evidence||{}
+ const pairs=[
+  ['Fit',g.grade||g.current],['Why',g.reason],['Role',evidence.core],
+  ['Qualifications',evidence.qualification],['Preferred',evidence.preferred],
+  ['Résumé highlights',g.pitch||g.resume_support],['Check',g.check||g.cautions||g.check_or_gap],
+  ['Status when reviewed',g.status]
+ ]
+ let heading=false
+ for(const [name,value] of pairs){
+  const lines=typeof value==='object' && value?Object.values(value):[value]
+  const text=lines.filter(v=>typeof v==='string' && v.trim())
+  if(!text.length)continue
+  if(!heading)append($('fit'),'h3',layer==='BA review'?'Business analyst assessment':'Saved assessment')
+  heading=true
+  append($('fit'),'b',name)
+  for(const line of text)append($('fit'),'p',line)
+ }
 }
-async function search(offset=0){
- mode();const me=++request;start=offset;let q=new URLSearchParams(new FormData(form));q.set('offset',start)
- $('list').replaceChildren();$('page').textContent='Searching…';$('prev').disabled=$('next').disabled=true
- try{let rows=await get('/api/search?'+q);if(me!==request)return
- $('page').textContent=rows.length?fmt(start+1)+'–'+fmt(start+Math.min(30,rows.length)):'No matches'
- $('prev').disabled=!start;$('next').disabled=rows.length<31
- for(const j of rows.slice(0,30)){
+async function openJob(j){
+ const me=++detailRequest
+ $('heading').textContent=j.title||'Saved record'
+ $('sub').textContent=join(j.employer,j.location,j.source)
+ $('body').textContent='Loading…'
+ $('more').open=false
+ for(const k of ['links','fit','raw'])$(k).replaceChildren()
+ $('detail').showModal()
+ $('detail').scrollTop=0
+ original($('links'),j.url)
+ try{
+  const data=await get('/api/detail?'+new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id}))
+  if(me!==detailRequest)return
+  $('body').textContent=data.body||'Only the original fields were saved for this record.'
+  showFit(data.review||data.record.assessment,j.layer)
+  for(const item of data.linked||[])showFit(item.assessment,item.layer)
+  const s=JSON.stringify(data,null,2)
+  $('raw').textContent=s
+  if(Array.isArray(data.record.links)){
+   for(const link of new Set(data.record.links))if(link!==j.url)original($('links'),link)
+  }
+  if(download)URL.revokeObjectURL(download)
+  download=URL.createObjectURL(new Blob([s],{type:'application/json'}))
+  const a=append($('links'),'a','Save full record')
+  a.href=download
+  a.download='record-'+(j.id||j.row)+'.json'
+ }catch(e){if(me===detailRequest)$('body').textContent=e.message}
+}
+function collection(){
+ for(const b of $('views').children)b.setAttribute('aria-pressed',String(b.dataset.view===view))
+ for(const s of $('scope').querySelectorAll('select'))s.hidden=s.id!==view
+ $('scope').hidden=view==='active'
+ $('datasets').hidden=view!=='archive'
+ const mode=view==='active'?'active':$(view).value
+ const raw=mode==='feeds'
+ fields.person.disabled=raw
+ $('deep').hidden=!raw
+ fields.deep.disabled=!raw
+ $('hint').textContent=raw?'Worldwide feed snapshots may include repeated or closed jobs.':
+  view==='archive'?'Search saved reports, documents and collection logs.':
+  view==='assessments'?'Open a job to see its saved fit assessment and résumé highlights.':
+  view==='history'?'Includes older jobs, partial captures and earlier versions.':
+  'Latest per person and posting from the past 90 days. Confirm availability with the employer.'
+ return mode
+}
+function card(j){
  const a=append($('list'),'article',''),line=append(a,'div','','row')
- append(line,'span',join(j.layer,j.number?'#'+j.number:'',j.grade),'tag')
- append(line,'small',join(j.person,j.source,j.kind,j.posted?'Posted '+String(j.posted).slice(0,10):'Undated'))
+ const label=j.layer==='Source text'?'Document':j.layer==='BA review'?'BA review':
+  j.kind==='Card'?'Partial capture':j.layer==='Assessment'?'Assessment':j.layer
+ const fit=j.reviews?.find(r=>r.grade)
+ append(line,'span',join(label,j.number?'#'+j.number:'',j.grade||fit?.grade),'tag')
+ if(j.reviews?.length && !['Assessment','BA review'].includes(j.layer))append(line,'span','Assessed','tag')
+ append(line,'small',join(j.person,j.source,j.posted?'Posted '+String(j.posted).slice(0,10):''))
  append(a,'button',j.title||'Saved record','title').onclick=()=>openJob(j)
  append(a,'div',join(j.employer,j.location,j.category))
  if(j.file)append(a,'small',j.file)
+}
+async function search(offset=0){
+ const mode=collection(),me=++request
+ start=offset
+ const q=new URLSearchParams(new FormData(form))
+ q.set('mode',mode)
+ q.set('offset',start)
+ $('list').replaceChildren()
+ $('page').textContent='Searching…'
+ $('prev').disabled=$('next').disabled=true
+ if(fields.posted_from.value && fields.posted_to.value && fields.posted_from.value>fields.posted_to.value){
+  $('advanced').open=true
+  $('page').textContent='Start date must be on or before end date.'
+  return
  }
+ try{
+  const rows=await get('/api/search?'+q)
+  if(me!==request)return
+  const empty=view==='assessments'?'No saved assessments match these filters.':'No matches'
+  $('page').textContent=rows.length?fmt(start+1)+'–'+fmt(start+Math.min(30,rows.length)):empty
+  $('prev').disabled=!start
+  $('next').disabled=rows.length<31
+  for(const j of rows.slice(0,30))card(j)
  }catch(e){if(me===request)$('page').textContent=e.message}
 }
-form.onsubmit=e=>{e.preventDefault();search()};fields.mode.onchange=()=>search();fields.person.onchange=()=>search();fields.nc.onchange=()=>search()
-form.onreset=()=>setTimeout(()=>search(),0);$('close').onclick=()=>$('detail').close()
-$('swap').onclick=()=>{fields.mode.value=fields.mode.value==='feeds'?'history':'feeds';search()}
-for(let [id,d] of [['prev',-30],['next',30]])$(id).onclick=()=>{search(Math.max(0,start+d));form.scrollIntoView()}
-get('/api/status').then(s=>{$('stats').textContent=join(fmt(s.layers.Library||0)+' library snapshots',fmt(s.active)+' active',fmt(s.reviewed)+' assessments',fmt(s.feeds)+' feed rows')
- $('stamp').textContent=join(s.state,'Eastern date '+s.asof,...s.journals.map(j=>j.person+' through '+j.latest.slice(0,10)))}).catch(e=>$('stats').textContent=e.message)
+for(const b of $('views').children)b.onclick=()=>{view=b.dataset.view;search()}
+for(const s of $('scope').querySelectorAll('select'))s.onchange=()=>search()
+form.onsubmit=e=>{e.preventDefault();search()}
+fields.person.onchange=fields.nc.onchange=fields.deep.onchange=()=>search()
+form.onreset=()=>setTimeout(()=>{view='active';search()},0)
+$('close').onclick=()=>$('detail').close()
+for(const [id,d] of [['prev',-30],['next',30]]){
+ $(id).onclick=()=>{search(Math.max(0,start+d));$('views').scrollIntoView()}
+}
+get('/api/status').then(s=>{
+ $('stats').textContent=fmt(s.active)+' active across both profiles'
+ $('stamp').textContent=join(s.state,'Eastern date '+s.asof,...s.journals.map(j=>j.person+' through '+j.latest.slice(0,10)))
+}).catch(()=>{$('stats').textContent=''})
 search()
 </script></html>

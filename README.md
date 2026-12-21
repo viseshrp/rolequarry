@@ -19,9 +19,11 @@ python app/quarry.py demo
 
 Open [RoleQuarry](http://127.0.0.1:18139/) or [Datasette](http://127.0.0.1:18139/data/). The demo uses a temporary directory, four fictional job snapshots and one Parquet row. It makes no crawler requests.
 
-1. Search for **Python** and open a result. Expand **Original fields and provenance** to see what was saved.
-2. Select **Active · 90 days**. The older engineering listing drops out. Switch back to history to find it again.
-3. Clear the filters, select **Raw provider feeds**, and search for **Cary** to see a record queried directly from Parquet.
+1. Search for **Python** in **Active Jobs**. Open a job and expand **Original fields and provenance** to see the complete saved record.
+2. Switch to **Job History**. The older engineering listing appears alongside the recent job. Filter by profile, title, company, location, source or posting dates.
+3. Select **Archive**, choose **Raw provider feeds**, clear the search text and search for **Cary** to see the Parquet record.
+
+**Assessments** lists imported reviews. A job with a saved review shows its fit, reasons and résumé highlights when available. Reviews follow the same profile and posting across captures. Reports, logs and other source documents stay in **Archive**, where you can also open Datasette.
 
 Stop the demo with Ctrl+C. For a persistent archive, follow [Import your own data](docs/import.md).
 
