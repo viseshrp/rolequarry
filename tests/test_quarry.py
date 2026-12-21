@@ -40,6 +40,11 @@ class ArchiveTests(unittest.TestCase):
         detail = lake_web.api("/api/detail", {"id": rows[0]["id"]})
         self.assertIn("PostgreSQL", detail["body"])
         feed = lake_web.api("/api/search", {"mode": "feeds"})[0]
+        window = {"posted_from": feed["posted"], "posted_to": feed["posted"]}
+        self.assertEqual(lake_web.api("/api/search", {"mode": "feeds", **window}), [feed])
+        self.assertEqual(
+            lake_web.api("/api/search", {"mode": "feeds", "posted_to": "2000-01-01"}), []
+        )
         self.assertEqual(lake_web.api("/api/detail", feed)["record"]["title"], "Product Analyst")
         self.assertEqual(quarry.import_feed(self.store, self.store / feed["file"]), 0)
         with self.assertRaises(FileExistsError):

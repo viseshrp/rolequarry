@@ -4,17 +4,16 @@ import asyncio
 import ctypes
 import json
 import os
-import re
 import sqlite3
 import threading
 import time
-import zlib
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs
 
 import duckdb
 import lake_index as idx
+from lake_search import date_limits, detail, search_jobs
 import uvicorn
 from datasette.app import Datasette
 from lake_bridge import lan_peer
@@ -93,94 +92,9 @@ def info(db):
 
 
 def search(db, q):
-    mode = q.get("mode", "history")
-    if mode == "feeds":
+    if q.get("mode") == "feeds":
         return feeds(db, q)
-    view = "active" if mode == "active" else "history"
-    where = []
-    params = []
-    if mode in (
-        "Library",
-        "Weekly",
-        "Queue",
-        "Browser",
-        "Recovery",
-        "Discovery",
-        "Assessment",
-        "BA review",
-        "Source text",
-    ):
-        where.append("j.layer=?")
-        params.append(mode)
-    if q.get("person"):
-        where.append("j.person=?")
-        params.append(q["person"])
-    if q.get("nc"):
-        where.append("""(j.geography IN ('NC','North Carolina') OR j.location LIKE '%North Carolina%'
-        OR (' '||replace(replace(replace(j.location,',',' '),'/',' '),')',' ')||' ') LIKE '% NC %'
-        OR j.location LIKE '%Raleigh%' OR j.location LIKE '%Charlotte, NC%')""")
-    text = q.get("q", "").strip()
-    if mode == "history" and not any(
-        q.get(k)
-        for k in ("q", "person", "nc", "title", "employer", "location", "source", "posting")
-    ):
-        where.append("j.layer='Library'")
-    if text:
-        if text.startswith(("http://", "https://")):
-            where.append("j.url=?")
-            params.append(text)
-        else:
-            tokens = re.findall(r"\w+", text)[:16]
-            if not tokens:
-                return []
-            where.append("j.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)")
-            params.append(" AND ".join('"' + word + '"' for word in tokens))
-    for key in ("title", "employer", "location", "source"):
-        if q.get(key):
-            where.append("instr(lower(j." + key + "),lower(?))>0")
-            params.append(q[key])
-    if q.get("posting"):
-        where.append("j.posting=?")
-        params.append(q["posting"])
-    fields = "j.id,person,layer,kind,j.category,j.title,j.employer,j.location,j.source,j.url,j.posted,j.closes,j.checked,j.has_body,j.posting"
-    sql = (
-        "SELECT "
-        + fields
-        + ",r.number,a.grade FROM "
-        + view
-        + " j LEFT JOIN reviewed r ON j.id=r.job LEFT JOIN assessments a USING(number)"
-    )
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += (
-        " ORDER BY " + ("r.number," if mode == "Assessment" else "") + "j.id DESC LIMIT ? OFFSET ?"
-    )
-    return [dict(row) for row in db.execute(sql, params + [n + 1, max(0, int(q.get("offset", 0)))])]
-
-
-def detail(db, i):
-    r = db.execute("select payload,digest,layer,person from jobs where id=?", (i,)).fetchone()
-    if not r:
-        return None
-    raw = zlib.decompress(r[0])
-    if idx.sha(r[3].encode() + b"\0" + r[2].encode() + b"\0" + raw) != r[1]:
-        raise ValueError("corrupt")
-    data = json.loads(raw)
-    origins = [
-        list(x) for x in db.execute("SELECT origin,position FROM provenance WHERE job=?", (i,))
-    ]
-    capture = db.execute("select compressed from evidence where job=?", (i,)).fetchone()
-    review = db.execute(
-        "SELECT original FROM assessments JOIN reviewed USING(number) WHERE job=?", (i,)
-    ).fetchone()
-    return dict(
-        record=data,
-        body=idx.body(data),
-        origins=origins,
-        sha=r[1],
-        capture=json.loads(zlib.decompress(capture[0])) if capture else None,
-        review=json.loads(review[0]) if review else None,
-    )
+    return search_jobs(db, q, n + 1)
 
 
 def feeds(db, q, single=False):
@@ -219,6 +133,12 @@ def feeds(db, q, single=False):
                 return dict(record=x, origins=[[f, row]], body=x.get("description"), review=None)
             params = [names]
             filters = []
+            start, end = date_limits(q)
+            if start or end:
+                filters.append(
+                    "try_cast(posted_at AS DATE) BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)"
+                )
+                params.extend((start or "0001-01-01", end or "9999-12-31"))
             for key, col in [
                 ("title", "title"),
                 ("employer", "company"),
