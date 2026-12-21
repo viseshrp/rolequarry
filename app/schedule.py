@@ -1,0 +1,158 @@
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+from datetime import time as walltime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import product
+from storage import packed, request
+
+tz = ZoneInfo("America/New_York")
+folder = Path("/data")
+private = Path("/private")
+people = ("developer", "product")
+
+
+def due(now):
+    return (now.date() if now.hour >= 6 else now.date() - timedelta(days=1)).isoformat()
+
+
+def send():
+    failures = []
+    for f in sorted(folder.glob("????-??-??-*.gz")):
+        receipt = f.with_suffix(".sent")
+        person, sep, part = f.stem[11:].partition(".")
+        if sep and not (folder / (f.stem[:10] + ".ready")).exists():
+            continue
+        if person not in people:
+            raise ValueError("unknown recipient")
+        if receipt.exists() and receipt.stat().st_size == 64:
+            continue
+        try:
+            payload = f.read_bytes()
+            sha = request(private, person, "POST", "/push", payload).decode()
+            if sha != hashlib.sha256(payload).hexdigest():
+                raise ValueError("batch receipt")
+            receipt.write_text(sha)
+            print("Verified upload", f.stem)
+        except Exception as e:
+            failures.append((f.stem, type(e).__name__))
+    if failures:
+        raise RuntimeError(failures)
+
+
+def progress(day, phase):
+    summary = defaultdict(Counter)
+    candidates = {}
+    log = folder / (day + ".health.jsonl")
+    if log.exists():
+        with log.open() as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if "board_candidates" in row:
+                    candidates[row["p"]] = row["board_candidates"]
+                    continue
+                summary[row["p"]][row["status"]] += 1
+    catalog = json.loads((folder / "sources.json").read_text())
+    stats = catalog["summary"]
+    planned = {
+        k: stats[k]
+        for k in (
+            "original_ats_boards",
+            "nc_ats_boards",
+            "detail_pages",
+            "nc_detail_pages",
+            "sitemap_domains",
+            "himalayas_queries",
+        )
+    }
+    planned["himalayas_queries"] = len(set(catalog.get("himalayas", [])).union(product.QUERIES))
+    for p in people:
+        counts = {k: v.get(p, 0) for k, v in candidates.items() if v.get(p)}
+        data = packed(
+            dict(
+                day=day,
+                phase=phase,
+                updated=datetime.now(tz).isoformat(timespec="minutes"),
+                planned=planned,
+                outcomes=summary,
+                board_candidates=counts,
+            )
+        ).encode()
+        try:
+            request(private, p, "POST", "/progress", data)
+        except Exception as exc:
+            print("Progress delivery delayed", p, type(exc).__name__)
+
+
+def cycle():
+    day = due(datetime.now(tz))
+    attempt = folder / (day + ".expanded.attempt")
+    if not attempt.exists():
+        attempt.touch()
+        with subprocess.Popen([sys.executable, "collect.py", day, str(folder)]) as proc:
+            started = time.monotonic()
+            while proc.poll() is None:
+                progress(day, "collecting")
+                if time.monotonic() - started > 18 * 3600:
+                    proc.kill()
+                    break
+                try:
+                    proc.wait(timeout=900)
+                except subprocess.TimeoutExpired:
+                    pass
+        if proc.returncode:
+            progress(day, "failed")
+            raise RuntimeError("collection failed")
+    ready = folder / (day + ".ready")
+    pending = ready.exists() and not (folder / (day + ".delivered")).exists()
+    if pending:
+        progress(day, "syncing")
+    send()
+    if pending:
+        progress(day, "complete")
+        (folder / (day + ".delivered")).touch()
+
+
+def healthy():
+    now = datetime.now(tz)
+    day = due(now)
+    attempt = folder / (day + ".expanded.attempt")
+    ready = folder / (day + ".ready")
+    if not attempt.exists():
+        return False
+    if not ready.exists():
+        return time.time() - attempt.stat().st_mtime < 18 * 3600 and any(
+            b"collect.py" in f.read_bytes()
+            for f in Path("/proc").glob("[0-9]*/cmdline")
+            if f.exists()
+        )
+    parts = json.loads(ready.read_text())
+    return all(
+        (folder / (day + "-" + p + f".{n:06d}.sent")).is_file()
+        for p in people
+        for n in range(1, parts[p] + 1)
+    )
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["health"]:
+        sys.exit(0 if healthy() else 1)
+    os.umask(0o077)
+    while True:
+        try:
+            cycle()
+        except Exception as exc:
+            print("Cycle failed", type(exc).__name__, str(exc)[:100])
+        now = datetime.now(tz)
+        target = datetime.combine(now.date() + timedelta(days=now.hour >= 6), walltime(6), tz)
+        time.sleep(min(900, max(1, target.timestamp() - time.time())))
