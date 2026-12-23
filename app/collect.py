@@ -245,6 +245,16 @@ class PublicSearch(Spider):
         if results.db.in_transaction:
             results.db.commit()
         self.checkpoint = asyncio.get_running_loop().call_later(30, self.begin_checkpoints)
+        if "log" in globals():
+            size = log.tell()
+            self.idle_ticks = (
+                getattr(self, "idle_ticks", 0) + 1
+                if size == getattr(self, "last_size", None)
+                else 0
+            )
+            self.last_size = size
+            if self.idle_ticks == 50:
+                crawl_guard.diagnose(self)
 
     def end_checkpoints(self):
         if hasattr(self, "checkpoint"):
@@ -845,7 +855,15 @@ if __name__ == "__main__":
     )
     crawler = proc.create_crawler(PublicSearch)
     proc.crawl(crawler)
-    proc.start()
+    active_marker = folder / (day + ".scrapy-active")
+    batches.atomic(active_marker, str(os.getpid()).encode())
+    try:
+        proc.start()
+    finally:
+        batches.atomic(active_marker, b"closed")
+        results.db.commit()
+    if (folder / (day + ".partial-run")).exists():
+        report(dict(p="watchdog", status="partial shutdown"))
     if directory:
         directory.db.close()
     if not crawler.stats or not crawler.stats.get_value("downloader/request_count"):

@@ -46,6 +46,8 @@ def watch(proc, folder, day, progress):
     started = changed = update = time.monotonic()
     previous = None
     diagnosed = False
+    interrupts = 0
+    active = folder / (day + ".scrapy-active")
     while proc.poll() is None:
         now = time.monotonic()
         current = progress_key(folder, day)
@@ -57,13 +59,27 @@ def watch(proc, folder, day, progress):
             proc.kill()
             proc.wait()
             return why
-        if (
-            not diagnosed
-            and now - changed >= STALL - 300
-            and (folder / (day + ".trace-enabled")).exists()
-        ):
+        remaining = min(STALL - (now - changed), HARD_LIMIT - (now - started))
+        if not diagnosed and remaining <= 300 and (folder / (day + ".trace-enabled")).exists():
             proc.send_signal(signal.SIGUSR1)
             diagnosed = True
+        # Scrapy implements graceful, fast, then reactor stop. The third path
+        # still returns from CrawlerProcess.start() and drains the SQLite tail.
+        if (
+            interrupts < 3
+            and remaining <= 240 - interrupts * 60
+            and active.exists()
+            and active.read_text() == str(proc.pid)
+            and not any(folder.glob(day + "-*.gz"))
+        ):
+            reason = "deadline" if now - started >= HARD_LIMIT - 240 else "stalled"
+            batches.atomic(
+                folder / (day + ".partial-run"),
+                packed(dict(reason=reason, stage=interrupts + 1)).encode(),
+            )
+            proc.send_signal(signal.SIGINT)
+            interrupts += 1
+            print("Scrapy shutdown request", reason, interrupts)
         if now >= update:
             progress(day, "collecting")
             update = now + 900
@@ -116,6 +132,32 @@ def salvage(folder, day, people, reason):
         return True
     finally:
         result.db.close()
+
+
+def diagnose(spider):
+    """Emit function names and counts only, never request URLs or task locals."""
+    import asyncio
+
+    waits = Counter()
+    for task in asyncio.all_tasks():
+        frame = task.get_coro()
+        names = []
+        while frame is not None and len(names) < 12:
+            names.append(getattr(frame, "__qualname__", type(frame).__name__))
+            frame = getattr(frame, "cr_await", None)
+        waits["/".join(names)] += 1
+    engine = spider.crawler.engine
+    print(
+        "Idle diagnostics",
+        packed(
+            dict(
+                active=len(engine.downloader.active),
+                browser=len(spider.browser.tasks),
+                pending=len(spider.browser.pending),
+                waits=waits.most_common(12),
+            )
+        ),
+    )
 
 
 def enable_trace(folder, day):

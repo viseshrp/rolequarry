@@ -3,6 +3,7 @@
 import gzip
 import importlib.util
 import json
+import signal
 from datetime import datetime, timezone
 from email.utils import formatdate
 from io import BytesIO
@@ -205,6 +206,22 @@ class BackoffTests(unittest.TestCase):
                 self.assertEqual(crawl_guard.watch(proc, self.folder, self.day, Mock()), expected)
             proc.kill.assert_called_once()
             proc.wait.assert_called_with()
+
+    def test_three_stage_shutdown_can_flush_without_kill(self):
+        proc = Mock(pid=101)
+        (self.folder / (self.day + ".scrapy-active")).write_text("101")
+        (self.folder / (self.day + ".trace-enabled")).write_text("101")
+        signals = []
+        proc.send_signal.side_effect = signals.append
+        proc.poll.side_effect = lambda: 0 if signals.count(signal.SIGINT) == 3 else None
+        proc.wait.side_effect = lambda timeout=None: self.tick(timeout or 0)
+        proc.returncode = 0
+        with patch.object(crawl_guard.time, "monotonic", lambda: self.now):
+            self.assertIsNone(crawl_guard.watch(proc, self.folder, self.day, Mock()))
+        self.assertEqual(signals, [signal.SIGUSR1] + [signal.SIGINT] * 3)
+        proc.kill.assert_not_called()
+        mark = json.loads((self.folder / (self.day + ".partial-run")).read_text())
+        self.assertEqual(mark, {"reason": "stalled", "stage": 3})
 
     def test_exact_partial_recovery_for_both_profiles(self):
         day = self.day
