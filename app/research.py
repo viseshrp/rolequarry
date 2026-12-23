@@ -98,15 +98,19 @@ def produce(args):
             from research_report import report
 
             stats = report(args.store, tmp, args)
-        manifest = dict(type=args.action, summary=stats, files=files(tmp))
-        (tmp / "manifest.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf8"
-        )
-        verify(tmp)
+        seal(tmp, args.action, stats)
         if dest.exists() or dest.is_symlink():
             raise FileExistsError(dest)
         tmp.rename(dest)
     return stats
+
+
+def seal(tmp, kind, stats):
+    manifest = dict(type=kind, summary=stats, files=files(tmp))
+    (tmp / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf8"
+    )
+    verify(tmp)
 
 
 def calendar(value):

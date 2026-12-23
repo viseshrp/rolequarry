@@ -21,6 +21,7 @@ CMD ["python","render_server.py"]
 FROM base AS worker
 RUN pip install --no-cache-dir Scrapy==2.20.0 ats-scrapers==0.4.0 tzdata
 RUN pip install --no-cache-dir --only-binary=:all: duckdb==2.0.1
+RUN pip install --no-cache-dir --only-binary=:all: reportlab==5.2.0 pypdf==7.4.2
 COPY app /app
 USER 1000:1000
 CMD ["python","schedule.py"]

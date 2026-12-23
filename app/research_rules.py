@@ -1,4 +1,4 @@
-"""Offline evidence extraction from the client, analyst and product research passes.
+"""Shared evidence extraction for daily captures and offline research.
 
 Patterns find mentions. Only saved reviews constitute a candidate assessment.
 """

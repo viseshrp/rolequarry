@@ -9,6 +9,7 @@ import sqlite3
 
 import time
 import product
+from daily_research import Daily
 from storage import key, packed
 
 
@@ -139,12 +140,18 @@ class Results:
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS queue_order ON queue(person,local DESC,rank DESC,posting)"
         )
-        for k, blob, old, record in self.db.execute(
+        daily = Daily(
+            self.folder,
+            day,
+            person,
+            self.db.execute("SELECT count(*) FROM queue WHERE person=?", (person,)).fetchone()[0],
+        )
+        cursor = self.db.execute(
             """SELECT q.posting,q.blob,a.digest,a.record FROM queue q
                 LEFT JOIN active a USING(person,posting) WHERE q.person=? ORDER BY q.local DESC,q.rank DESC,q.posting""",
             (person,),
-        ):
-            row = json.loads(gzip.decompress(blob))
+        )
+        for k, blob, old, record, row in daily.rows(cursor):
             capture = {n: x for n, x in row.items() if n not in ("record", "checked_utc")}
             source_check = None
             parser_check = None
@@ -157,6 +164,7 @@ class Results:
             digest = hashlib.sha256(
                 json.dumps(capture, sort_keys=True, ensure_ascii=False).encode()
             ).hexdigest()
+            daily.observe(k, row, old, old == digest)
             if old == digest:
                 chunk.append(
                     (
@@ -183,6 +191,7 @@ class Results:
         if chunk or not seq:
             write(chunk)
         self.db.commit()
+        daily.finish()
         stats = self.db.execute(
             "SELECT count(*),coalesce(sum(local),0) FROM queue WHERE person=?", (person,)
         ).fetchone()

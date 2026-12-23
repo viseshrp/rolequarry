@@ -131,6 +131,8 @@ def summary(row):
     if not isinstance(missing, list):
         missing = []
     conditions = [f"{k} · {v}" for k, v in a["checks"].items()]
+    if "priority" in a:
+        conditions.insert(0, a["priority"]["note"])
     return dict(
         id=row["id"],
         profile=row["person"],
@@ -153,6 +155,8 @@ def summary(row):
         skills=", ".join(a["skills"]),
         experience=", ".join(v["phrase"] for v in a["experience"]),
         check=" | ".join(conditions),
+        signals=", ".join(a.get("priority", {}).get("signals", {})),
+        observation=row.get("change", ""),
         qualification=a["excerpts"].get("qualification", ""),
         preference=a["excerpts"].get("preference", ""),
         alternative=a["excerpts"].get("alternative", ""),
@@ -199,26 +203,30 @@ def report(store, out, options):
     if options.limit < 0 or options.since and options.until and options.until < options.since:
         raise ValueError("Invalid limit or observation date range")
     profiles = lake.PEOPLE if options.profile == "both" else (options.profile,)
-    counts = Counter()
-    skills = {p: Counter() for p in profiles}
-    families = {p: Counter() for p in profiles}
-    pages = []
     history = (store / "history.sqlite").resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(history, uri=True, timeout=20)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only = ON")
+        db.execute("BEGIN")
+        return write_rows(out, {p: extract(db, p, options) for p in profiles}, options)
+
+
+def write_rows(out, selections, options):
+    counts = Counter()
+    skills = {p: Counter() for p in selections}
+    families = {p: Counter() for p in selections}
+    pages = []
     with (
-        closing(sqlite3.connect(history, uri=True, timeout=20)) as db,
         (out / "results.jsonl").open("x", encoding="utf8") as records,
         (out / "index.html").open("x", encoding="utf8") as page,
         (out / "jobs.csv").open("x", encoding="utf-8-sig", newline="") as table,
     ):
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA query_only = ON")
-        db.execute("BEGIN")
         writer = csv.writer(table)
         page.write(HEADER)
         first = True
-        for profile in profiles:
+        for profile, rows in selections.items():
             counts[profile] = 0
-            for row in extract(db, profile, options):
+            for row in rows:
                 line(records, row)
                 compact = summary(row)
                 if first:
