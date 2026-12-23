@@ -19,6 +19,8 @@ import bulk
 import crawl
 import details
 import discovery
+import crawl_guard
+import pacing
 import product
 import regional
 import routes
@@ -42,12 +44,11 @@ darwinbox tesla keka getonbrd join_com pageup google talentsoft applitrack
 RSS = ("product", "software-development", "customer-service", "project-management", "data")
 budget = routes.TransientBudget()
 alternate = defaultdict(Counter)
-limited = set()
 
 
 def browser_stopped(url):
     host = urlsplit(url).hostname
-    return host in stopped or regional.service(host) in limited
+    return host in stopped or pacing.current.blocked(host)
 
 
 def html_response(response):
@@ -65,45 +66,42 @@ def html_response(response):
 class PublicOnly:
     def __init__(self):
         self.checked = set()
-        self.limited = limited
-
-    def group(self, request, host):
-        # A shared portal may meter traffic across tenant subdomains. Preserve
-        # independent direct employer checks on other sites.
-        if (
-            request.cb_kwargs.get("p") in ("employer careers", "detail/regional", "browser asset")
-            or regional.service(host) == "careerplug.com"
-        ):
-            return regional.service(host)
-        return host
 
     async def process_request(self, request):
         host = urlsplit(request.url).hostname
         if not public(request.url) or host in stopped:
             raise IgnoreRequest("not public or stopped")
-        group = self.group(request, host)
-        if group in self.limited or regional.service(host) in self.limited:
-            raise IgnoreRequest("shared portal rate limited")
-        if group != host:
-            request.meta["download_slot"] = group
+        if pacing.current.blocked(host):
+            raise IgnoreRequest("cooldown")
         if host not in self.checked:
-            addresses = await asyncio.get_running_loop().getaddrinfo(
-                host, 443, type=socket.SOCK_STREAM
-            )
+            try:
+                addresses = await asyncio.wait_for(
+                    asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM),
+                    timeout=12,
+                )
+            except TimeoutError:
+                pacing.current.result(host, "TimeoutError")
+                raise
             if not addresses or any(not ipaddress.ip_address(x[4][0]).is_global for x in addresses):
                 raise IgnoreRequest("non-public address")
             self.checked.add(host)
 
     def process_response(self, request, response):
-        if (
-            response.status in (401, 403, 429)
-            or "Retry-After" in response.headers
-            or "cf-mitigated" in response.headers
-        ):
-            host = urlsplit(request.url).hostname
-            stopped.add(host)
-            if response.status == 429 or "Retry-After" in response.headers:
-                self.limited.add(regional.service(host))
+        host = urlsplit(request.url).hostname.rstrip(".")
+        if response.status == 200:
+            if browser_fallback.CHALLENGE.search(response.body[:8192]):
+                if not pacing.current.blocked(host):
+                    pacing.current.result(host, 200, challenge=True)
+                raise IgnoreRequest("challenge")
+            if (
+                request.meta.get("is_robotstxt_request")
+                or urlsplit(request.url).path == "/robots.txt"
+            ):
+                pacing.current.robots_delay(
+                    host,
+                    response.body[:512000],
+                    request.headers.get("User-Agent", b"*").decode("latin1"),
+                )
         return response
 
 
@@ -190,37 +188,36 @@ async def failed(failure):
     status = getattr(response, "status", None)
     host = urlsplit(req.url).hostname
     group = req.cb_kwargs["p"]
-    if status in (429, 403):
-        stopped.add(host)
-    reason = (
-        "robots" if "robots" in str(failure.value).lower() else failure.value.__class__.__name__
-    )
-    reason = str(status or reason)
-    if group.startswith("detail/") and host not in stopped:
+    reason = str(status or failure.value.__class__.__name__)
+    if isinstance(failure.value, IgnoreRequest):
+        if "robots" in str(failure.value).lower():
+            reason = "robots"
+        elif str(failure.value) in ("cooldown", "challenge"):
+            reason = str(failure.value)
+    if group.startswith("detail/") and not browser_stopped(req.url):
         if status in (301, 302, 303, 307, 308):
             dest = routes.detail_target(
                 req.url, response.headers.get("Location", b"").decode("latin1")
             )
             hops = req.meta.get("job_hops", 0)
-            if dest and hops < 3 and public(dest) and urlsplit(dest).hostname not in stopped:
+            if dest and hops < 3 and public(dest) and not browser_stopped(dest):
                 report(dict(p=group, url=req.url, status="redirect " + reason))
                 return [req.replace(url=dest, meta={"job_hops": hops + 1})]
     if (
-        host not in stopped
+        not browser_stopped(req.url)
+        and req.method == "GET"
         and not req.meta.get("job_retry")
-        and not (response and "Retry-After" in response.headers)
-        and budget.allow(host, group, reason)
+        and budget.allow(pacing.service(host), group, reason)
     ):
         report(dict(p=group, url=req.url, status="retry " + reason))
-        await asyncio.sleep(5)
-        if host not in stopped:
-            return [
-                req.replace(
-                    dont_filter=True,
-                    priority=req.priority - 1,
-                    meta={**req.meta, "job_retry": True, "download_timeout": 40},
-                )
-            ]
+        # Return to the scheduler. The transport rechecks the deadline on dispatch.
+        return [
+            req.replace(
+                dont_filter=True,
+                priority=req.priority - 1,
+                meta={**req.meta, "job_retry": True, "download_timeout": 40},
+            )
+        ]
     report(dict(p=group, url=req.url, status=reason))
 
 
@@ -239,7 +236,20 @@ class PublicSearch(Spider):
         spider = super().from_crawler(crawler, *args, **kwargs)
         spider.browser = browser_fallback.Pool(spider, report, browser_stopped, spider.rendered)
         crawler.signals.connect(spider.wait_for_browser, signal=signals.spider_idle)
+        crawler.signals.connect(spider.begin_checkpoints, signal=signals.spider_opened)
+        crawler.signals.connect(spider.end_checkpoints, signal=signals.spider_closed)
         return spider
+
+    def begin_checkpoints(self):
+        # A stalled engine can otherwise strand the final block of <200 captures.
+        if results.db.in_transaction:
+            results.db.commit()
+        self.checkpoint = asyncio.get_running_loop().call_later(30, self.begin_checkpoints)
+
+    def end_checkpoints(self):
+        if hasattr(self, "checkpoint"):
+            self.checkpoint.cancel()
+        results.db.commit()
 
     def wait_for_browser(self):
         if self.browser.tasks:
@@ -773,6 +783,8 @@ if __name__ == "__main__":
     log = (folder / (day + ".health.jsonl")).open("a", buffering=1)
     summary = defaultdict(Counter)
     stopped = set()
+    crawl_guard.enable_trace(folder, day)
+    pacing.configure(folder, report)
     print(
         "Starting",
         day,
@@ -816,11 +828,14 @@ if __name__ == "__main__":
             "RETRY_ENABLED": False,
             "REDIRECT_ENABLED": False,
             "DOWNLOADER_MIDDLEWARES": {PublicOnly: 50},
+            "DOWNLOADER": "paced_http.SharedSlots",
+            "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
+            "METAREFRESH_ENABLED": False,
             "SCHEDULER_PRIORITY_QUEUE": "scrapy.pqueues.DownloaderAwarePriorityQueue",
             "COOKIES_ENABLED": False,
             "CONCURRENT_REQUESTS": 14,
             "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-            "DOWNLOAD_DELAY": 1.2,
+            "DOWNLOAD_DELAY": 0,
             "RANDOMIZE_DOWNLOAD_DELAY": False,
             "DOWNLOAD_MAXSIZE": 48000000,
             "LOG_LEVEL": "ERROR",

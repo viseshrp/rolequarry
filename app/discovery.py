@@ -6,7 +6,7 @@ import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlsplit
-from urllib.request import urlopen
+from feed_http import urlopen
 from zoneinfo import ZoneInfo
 
 import crawl

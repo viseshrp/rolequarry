@@ -7,7 +7,7 @@ import re
 import shutil
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request
 from zoneinfo import ZoneInfo
 
 BASE = "https://storage.stapply.ai/jobs/v1/"
@@ -42,14 +42,11 @@ SELECT * FROM read_parquet(?)
 """
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def fetch(url):
     req = Request(url, headers={"User-Agent": "RoleQuarry/1.0 (job search; public data)"})
-    return build_opener(NoRedirect).open(req, timeout=75)
+    from feed_http import open_feed
+
+    return open_feed(req, timeout=75)
 
 
 def manifest():

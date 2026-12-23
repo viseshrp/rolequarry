@@ -10,6 +10,7 @@ from datetime import time as walltime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import crawl_guard
 import product
 from storage import packed, request
 
@@ -100,26 +101,19 @@ def cycle():
     if not attempt.exists():
         attempt.touch()
         with subprocess.Popen([sys.executable, "collect.py", day, str(folder)]) as proc:
-            started = time.monotonic()
-            while proc.poll() is None:
-                progress(day, "collecting")
-                if time.monotonic() - started > 18 * 3600:
-                    proc.kill()
-                    break
-                try:
-                    proc.wait(timeout=900)
-                except subprocess.TimeoutExpired:
-                    pass
-        if proc.returncode:
-            progress(day, "failed")
-            raise RuntimeError("collection failed")
+            reason = crawl_guard.watch(proc, folder, day, progress)
+        if reason:
+            print("Collector stopped", reason, proc.returncode)
+            if not crawl_guard.salvage(folder, day, people, reason):
+                progress(day, "failed")
+                raise RuntimeError("collection failed: " + reason)
     ready = folder / (day + ".ready")
     pending = ready.exists() and not (folder / (day + ".delivered")).exists()
     if pending:
         progress(day, "syncing")
     send()
     if pending:
-        progress(day, "complete")
+        progress(day, "partial" if (folder / (day + ".partial-run")).exists() else "complete")
         (folder / (day + ".delivered")).touch()
 
 

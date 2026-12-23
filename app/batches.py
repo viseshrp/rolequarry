@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 
+import time
 import product
 from storage import key, packed
 
@@ -39,6 +40,20 @@ class Results:
         self.db.execute("DELETE FROM pending")
         self.db.commit()
         self.count = 0
+        self.last_commit = time.monotonic()
+        atomic(folder / "queue-day", day.encode())
+
+    @classmethod
+    def resume(cls, folder, day):
+        # Reopening via __init__ would clear the very queue being recovered.
+        if (folder / "queue-day").read_text() != day:
+            raise ValueError("wrong queue day")
+        result = cls.__new__(cls)
+        result.folder, result.day = folder, day
+        result.db = sqlite3.connect(
+            (folder / "queue.sqlite3").resolve().as_uri() + "?mode=rw", uri=True
+        )
+        return result
 
     def put(self, person, row):
         pm = product.assess(row["title"], row["full_description"]) if person == "product" else None
@@ -57,8 +72,9 @@ class Results:
             (person, k, rank, nc, gzip.compress(packed(row).encode(), compresslevel=1, mtime=0)),
         )
         self.count += 1
-        if self.count % 200 == 0:
+        if self.count % 200 == 0 or time.monotonic() - self.last_commit >= 30:
             self.db.commit()
+            self.last_commit = time.monotonic()
 
     def finish(self, person, summary):
         day = self.day
@@ -66,7 +82,7 @@ class Results:
         boards = [
             dict(p=k, status="ok" if v.get("ok") else "failed", **v)
             for k, v in summary.items()
-            if k not in ("bulk row", "spider")
+            if k not in ("bulk row", "spider", "backoff", "watchdog")
         ]
         if not any(b["status"] == "ok" for b in boards):
             raise ValueError("no successful sources")

@@ -50,12 +50,19 @@ class TransientBudget:
 
     def allow(self, host, group, reason):
         if reason not in (
+            "408",
+            "500",
             "502",
             "503",
             "504",
             "DownloadTimeoutError",
             "TimeoutError",
             "ConnectError",
+            "ConnectionLost",
+            "ResponseFailed",
+            "ResponseNeverReceived",
+            "TCPTimedOutError",
+            "ConnectionResetError",
         ):
             return False
         if host in self.hosts or self.groups[group] >= 3 or len(self.hosts) >= 60:

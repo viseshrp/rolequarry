@@ -66,6 +66,18 @@ Stop the optional services between runs with
 docker compose --env-file var/compose.env --profile crawl stop crawler renderer
 ```
 
+### Pacing and interrupted runs
+
+The crawler owns request pacing. The same rules apply to both profiles. Scrapy uses one transfer slot per service across tenant subdomains, robots requests, ATS boards, individual listings, directories and Playwright resource requests. The final HTTPS handler checks the pause again when a queued request reaches the network. A separate sequential client checks each Stapply and Job Data Labs feed hop. Manual account searches and private journal transfers are separate.
+
+- Requests start at least 1.2 seconds apart per service, with up to 15% extra randomized delay. Latency, applicable robots instructions and remaining quota can increase the interval. Very long waits defer work instead of occupying every slot.
+- HTTP 429, an exhausted quota or `Retry-After` stops the service for this run. The initial pause is six hours. A 401, 403 or challenge stops that host for at least one day. Repeat pauses double up to a seven-day base, with positive jitter. A longer server deadline always wins. The next scheduled crawl checks the saved deadline. There is no extra timer or catch-up burst.
+- Transient failures increase waits from 3 to 6 to 12 seconds plus jitter. A fourth consecutive failure stops that host for the run. A Scrapy GET can retry once, within one retry per service, three per source group and 60 per crawl. Each synchronous feed download can retry once. The worker does not retry access denials or submit a browser challenge.
+- Keep `backoff.sqlite3` in the outbox across upgrades. It contains scopes, host or service names, times and strike counts. The initial import reads up to seven daily health logs. Check `backoff` events for the reason, scope and duration. A `cooldown` skip means the crawler made no request for that item.
+- The scheduler watches the journal, queue, bulk download and batch files. After 30 idle minutes it requests a stack trace in the worker log. After 35 idle minutes or 18 hours total it reaps the child. A failed run can publish committed rows only after validating the same-day queue, successful source evidence, SQLite integrity and absence of conflicting batch files. The daily view reports `partial` and the outbox retains a dated `.partial-run` marker. Partial results do not establish complete coverage. Missing, empty or ambiguous data requires inspection. Keep all parts and receipts.
+
+Use the worker dependencies to run the backoff tests, which include an offline Scrapy transport simulation. Never launch a second full collection against a live queue.
+
 ## 4. Optional local copy
 
 On the same machine, use a separate directory for a second searchable copy of the journals.

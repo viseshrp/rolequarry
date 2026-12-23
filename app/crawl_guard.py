@@ -1,0 +1,126 @@
+"""Bound collection without rerunning a crawl or losing the committed queue."""
+
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import json
+import os
+import signal
+import subprocess
+import time
+
+import batches
+from storage import packed
+
+HARD_LIMIT = 18 * 3600
+STALL = 35 * 60
+TICK = 60
+
+
+def event(folder, day, status):
+    entry = dict(p="watchdog", status=status, checked=datetime.now(timezone.utc).isoformat())
+    with (folder / (day + ".health.jsonl")).open("a") as log:
+        log.write(packed(entry) + "\n")
+
+
+def progress_key(folder, day):
+    # Renderer limits and cooldown skips are still real scheduler progress.
+    names = [
+        day + ".health.jsonl",
+        "queue.sqlite3",
+        "queue.sqlite3-journal",
+        "cache/stapply/download.partial",
+    ]
+    files = [folder / name for name in names]
+    files.extend(folder.glob(day + "-*.gz"))
+    result = []
+    for path in files:
+        try:
+            stat = path.stat()
+            result.append((path.name, stat.st_size, stat.st_mtime_ns))
+        except FileNotFoundError:
+            pass
+    return sorted(result)
+
+
+def watch(proc, folder, day, progress):
+    started = changed = update = time.monotonic()
+    previous = None
+    diagnosed = False
+    while proc.poll() is None:
+        now = time.monotonic()
+        current = progress_key(folder, day)
+        if previous != current:
+            previous, changed, diagnosed = current, now, False
+        if now - started >= HARD_LIMIT or now - changed >= STALL:
+            why = "deadline" if now - started >= HARD_LIMIT else "stalled"
+            # Reap before reading SQLite or deciding whether the child failed.
+            proc.kill()
+            proc.wait()
+            return why
+        if (
+            not diagnosed
+            and now - changed >= STALL - 300
+            and (folder / (day + ".trace-enabled")).exists()
+        ):
+            proc.send_signal(signal.SIGUSR1)
+            diagnosed = True
+        if now >= update:
+            progress(day, "collecting")
+            update = now + 900
+        try:
+            proc.wait(timeout=max(1, min(TICK, HARD_LIMIT - (time.monotonic() - started))))
+        except subprocess.TimeoutExpired:
+            pass
+    return "exited" if proc.returncode else None
+
+
+def salvage(folder, day, people, reason):
+    """Only the scheduler-owned queue for this day, never previously published parts."""
+    ready = folder / (day + ".ready")
+    if ready.exists():
+        return True
+    marker = folder / "queue-day"
+    if (
+        not marker.exists()
+        or marker.read_text() != day
+        or any(folder.glob(day + "-*.gz"))
+        or any(folder.glob(day + "-*.sent"))
+    ):
+        return False
+    event(folder, day, "partial " + reason)
+    summary = defaultdict(Counter)
+    with (folder / (day + ".health.jsonl")).open() as log:
+        for line in log:
+            try:
+                row = json.loads(line)
+                if "board_candidates" not in row:
+                    summary[row["p"]][row["status"]] += 1
+            except (KeyError, TypeError, ValueError):
+                continue
+    if not any(v["ok"] for v in summary.values()):
+        return False
+    result = batches.Results.resume(folder, day)
+    try:
+        count = result.db.execute("SELECT count(*) FROM queue").fetchone()[0]
+        if not count or result.db.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            return False
+        if result.db.execute("SELECT 1 FROM pending LIMIT 1").fetchone():
+            return False
+        parts = {p: result.finish(p, summary) for p in people}
+        if sum(parts.values()) == 0:
+            return False
+        batches.atomic(
+            folder / (day + ".partial-run"), packed(dict(reason=reason, rows=count)).encode()
+        )
+        batches.atomic(ready, packed(parts).encode())
+        return True
+    finally:
+        result.db.close()
+
+
+def enable_trace(folder, day):
+    # Stack locations only. No locals, HTTP bodies or credentials.
+    import faulthandler
+
+    faulthandler.register(signal.SIGUSR1)
+    batches.atomic(folder / (day + ".trace-enabled"), str(os.getpid()).encode())
