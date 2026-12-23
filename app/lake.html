@@ -130,6 +130,34 @@ function original(p,url){
  }catch{}
 }
 function join(...s){return s.filter(Boolean).join(' · ')}
+function showResearch(a){
+ if(!a?.priority || !a?.excerpts)return
+ const fit=$('fit')
+ append(fit,'h3','Daily research')
+ const signals=Object.values(a.priority.signals||{}).map(v=>v?.text).filter(Boolean)
+ const checks=Object.entries(a.checks||{}).filter(([k])=>k!=='seniority')
+ const rows=[
+  ['Role family',a.family],
+  ['Matched wording',[...new Set(signals)].join(' · ')],
+  ['Skills mentioned',Object.keys(a.skills||{}).join(' · ')],
+  ['Experience mentioned',(Array.isArray(a.experience)?a.experience:[]).slice(0,4).map(v=>v?.phrase).join(' · ')],
+  ['Qualifications',a.excerpts.qualification],
+  ['Check before applying',a.priority.note],
+ ]
+ for(const [label,text] of rows){
+  if(typeof text!=='string'||!text.trim())continue
+  append(fit,'b',label)
+  append(fit,'p',text)
+ }
+ if(checks.length){
+  const more=append(fit,'details','')
+  append(more,'summary','Source excerpts to check')
+  for(const [name,text] of checks){
+   append(more,'b',name)
+   append(more,'p',text)
+  }
+ }
+}
 function showFit(g,layer){
  if(!g)return
  const evidence=g.posting_evidence||{}
@@ -277,6 +305,7 @@ async function openJob(j,preferred){
   $('body').textContent=data.body||'Only the original fields were saved for this record.'
   showFit(data.review||data.record.assessment,j.layer)
   for(const item of data.linked||[])showFit(item.assessment,item.layer)
+  showResearch(data.record.research_analysis)
   const s=JSON.stringify(data,null,2)
   $('raw').textContent=s
   if(Array.isArray(data.record.links)){

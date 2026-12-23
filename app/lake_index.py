@@ -115,6 +115,22 @@ def identity(url, fallback):
         return sha((url or fallback).encode())[:32]
 
 
+def research_terms(record):
+    """Index names of detected skills and families, keeping review text separate."""
+    evidence = record.get("research_analysis")
+    if not isinstance(evidence, dict):
+        return ""
+    priority = evidence.get("priority")
+    terms = [field(evidence, "family"), field(evidence, "client_family")]
+    for hits in (
+        evidence.get("skills"),
+        priority.get("signals") if isinstance(priority, dict) else None,
+    ):
+        if isinstance(hits, dict):
+            terms.extend(hits)
+    return " ".join(terms)
+
+
 def add(db, who, layer, x, origin, position, label="", hint=""):
     data = json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
     digest = sha(who.encode() + b"\0" + layer.encode() + b"\0" + data)
@@ -222,7 +238,24 @@ def add(db, who, layer, x, origin, position, label="", hint=""):
         ).lastrowid
         db.execute(
             "INSERT INTO terms(rowid,words) VALUES(?,?)",
-            (i, " ".join([title, employer, loc, geo, src, url, category, record, label, desc])),
+            (
+                i,
+                " ".join(
+                    [
+                        title,
+                        employer,
+                        loc,
+                        geo,
+                        src,
+                        url,
+                        category,
+                        record,
+                        label,
+                        desc,
+                        research_terms(x) if layer == "Library" else "",
+                    ]
+                ),
+            ),
         )
     db.execute("INSERT INTO provenance VALUES(?,?,?)", (origin, str(position), i))
     return i

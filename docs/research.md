@@ -2,6 +2,19 @@
 
 Run the commands from the RoleQuarry checkout. These commands work on demand. They never run an old script, start a network crawl, email a report or submit a job application. Keep exports, captures, original programs and assessment notes in private storage outside the web server. The examples use the Git-ignored `var/` directory.
 
+## Daily research
+
+The existing worker runs this automatically during packaging, including checkpoint recovery. The worker image includes the PDF dependencies. For source checkouts install `requirements-worker.txt`. The private ZIP is never mounted in the worker.
+
+1. `research_screen.py` shares a title screen across DuckDB, board discovery, employer navigation and sitemaps. It combines catalog terms and extended searches once per normalized phrase. Additional client and adjacent product candidates need supporting duties. Location, closure, minimum text, source restrictions, rate limits and the developer code and product requirements still apply.
+2. `batches.Results.finish` processes each profile's winning observations after the existing employer and NC preference. `daily_research.py` uses ordered batches of 48 and up to three separate analysis processes. Profile-specific evidence includes matched wording and offsets, qualifications, years mentioned, location conditions, caution excerpts, provenance IDs and the description digest. The original record and source dates remain intact. The first enriched delivery can produce a new snapshot for a previously seen posting. Later identical records use the regular receipt reference.
+3. New library entries index family and skill names for full-text search. Open a record to see **Daily research**. Automated signals stay separate from saved assessments. The change leaves earlier immutable snapshots intact. Use the offline report below to analyze old records.
+4. In the worker data volume, open `research/YYYY-MM-DD/engineering/` or `research/YYYY-MM-DD/business/`. Each verified directory contains an HTML view, CSV, JSON Lines, a summary manifest and clickable PDF volumes when there are selections and PDF dependencies. The manifest's `daily` section covers every queued observation. Its `profiles` field counts the shortlist only. PDFs split at 250 pages or 3 MB. Existing verified results survive retries.
+
+Each brief selects up to 12 new or updated records per region, starting with NC, then US remote, then other US locations. Explicit provider IDs or matching employer, title and description digest limit repeat entries in a brief. The archive retains separate observations. Ranking favors fewer cautions, new observations, weighted evidence and posting date. The developer track weights Python and backend duties. The business track weights implementation, client adoption, analysis, product delivery and discovery. The scores describe wording in postings. They cannot determine personal eligibility or replace human review.
+
+A failed rule keeps its source record and logs an error type. A failed export logs an exception and leaves the delivery path available. Check the daily manifest against queue totals, read the run diagnostics for partial coverage, and verify reports with `python app/research.py verify PATH`. A report can cover a partial crawl. It proves what was captured, without promising that an employer is still hiring.
+
 ## Review jobs
 
 Use Python 3.12 and an [initialized archive](import.md). Install the reporting extras for clickable PDF briefs.
@@ -49,7 +62,7 @@ Prepare a UTF-8 list with one relative source path per line. Only listed files a
 
 ## Migration coverage
 
-The [source catalog](../app/research_sources.py) accounts for 71 Python scripts, five shell drivers, five browser checks and six related client-report helpers. The private archive keeps the original scripts, including personal review decisions, source-specific overrides and exploratory probes.
+The [source catalog](../app/research_sources.py) accounts for 93 paths across 83 Python helpers, five shell drivers and five browser checks. It preserves both copies of helpers reused by the supplement. Entries include a group and maintained destination. New archives also retain source modes and modification times. Restore limits permissions to the owner and preserves the owner's execute bit.
 
 | Earlier work | Files | Maintained destination |
 | --- | ---: | --- |
@@ -62,5 +75,6 @@ The [source catalog](../app/research_sources.py) accounts for 71 Python scripts,
 | Browser and link QA | 5 | Existing renderer and offline report verification |
 | Selection, review and saved shortlists | 9 | Profile-specific assessment joins, role families and review filters |
 | Product and client report generation | 13 | HTML, JSON Lines, CSV and audited PDF volumes |
+| Recent listing supplement | 6 | Change detection against receipts, separate profile rankings, link validation, layout and PDF checks |
 
-The maintained code uses the original client-title rules, product and adjacent-role classification, skill patterns, qualification excerpts and experience logic. The crawler still owns request limits, robots policy and rendering. Historical hardcoded searches, date-specific exceptions, manual rankings, online archive probes and personal notes remain accessible privately. None is automatically replayed or treated as a current hiring signal.
+These programs supply reusable rules and workflows. One-time database repairs, private notes, hand-picked rankings, date overrides and exploratory requests remain historical. Recovery and manual imports stay explicit. LinkedIn, Glassdoor and Indeed account searches remain manual. `board_searches.py` prepares NC and US remote links, while provider IDs in captured records support repeat detection. Public employer requests continue through the guarded crawler and renderer. No personal account, automated application or outbound email is involved.
