@@ -76,16 +76,21 @@ class Research(unittest.TestCase):
             )
 
     def test_preserve_verify_search_and_restore(self):
-        self.assertEqual(len(sources.CATALOG), 87)
+        self.assertEqual(len(sources.CATALOG), 93)
+        for key in sources.CATALOG:
+            name = ("drafts/day/" + key[7:]) if key.startswith("client/") else "research/day/" + key
+            self.assertEqual(sources.describe(name)["key"], key)
         f = self.root / "x.py"
         f.write_bytes(b'raise RuntimeError("this must not execute")\r\n')
         names = self.root / "scripts.txt"
         names.write_text("x.py\n")
+        f.chmod(0o755)
         z = self.root / "sources.zip"
         self.assertEqual(self.run_cli("preserve", self.root, names, z)["count"], 1)
         self.assertEqual(self.run_cli("sources", z, "--contains", "RUNTIMEERROR")["path"], "x.py")
         self.run_cli("restore", z, self.out)
         self.assertEqual(f.read_bytes(), (self.out / f.name).read_bytes())
+        self.assertEqual((self.out / f.name).stat().st_mode & 0o777, 0o700)
         self.assertEqual(0o600, z.stat().st_mode & 0o777)
         self.assertRaises(FileExistsError, self.run_cli, "restore", z, self.out)
         with zipfile.ZipFile(z) as orig, zipfile.ZipFile(self.root / "bad.zip", "w") as bad:
