@@ -25,7 +25,7 @@ class RegionalTests(unittest.TestCase):
                     self.assertEqual(set(urls), set(pm_browser.BOARDS))
                     for k, url in urls.items():
                         self.assertEqual(urlsplit(url).hostname, "www." + pm_browser.BOARDS[k])
-        self.assertEqual(board_searches.render().count('target="_blank"'), 132)
+        self.assertEqual(board_searches.render().count('target="_blank"'), 180)
         item = dict(
             source="Indeed",
             url="https://www.indeed.com/viewjob?jk=0123456789abcdef",

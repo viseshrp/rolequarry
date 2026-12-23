@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import product
+import research_screen
 from ats_scrapers.scrapers.ashby import AshbyScraper
 from ats_scrapers.scrapers.greenhouse import GreenhouseScraper
 from ats_scrapers.scrapers.lever import LeverScraper
@@ -228,10 +229,8 @@ def eligible(title, desc, scope):
         if person == "product":
             assigned = True
         yield person, role
-    if (
-        not assigned
-        and not skip.search(title)
-        and not EXCLUDED.search(title)
-        and product.assess(title, desc)
-    ):
-        yield "product", product.CATEGORY
+    if not assigned and not skip.search(title) and not EXCLUDED.search(title):
+        if product.assess(title, desc):
+            yield "product", product.CATEGORY
+        elif family := research_screen.additional(title, desc):
+            yield "product", family

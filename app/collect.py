@@ -23,6 +23,7 @@ import discovery
 import crawl_guard
 import pacing
 import product
+import research_screen
 import regional
 import local_directories
 import routes
@@ -147,15 +148,7 @@ def add(p, slug, local=False):
 def lead(item):
     try:
         title = item["title"]
-        if (
-            not title
-            or crawl.EXCLUDED.search(title)
-            or not re.search(
-                r"engineer|developer|architect|SRE|analyst|business analysis|product|client|customer|implementation|onboarding|account manager|partner success|engagement manager|(?:growth|payments|platform|technical) PM\b",
-                title,
-                re.I,
-            )
-        ):
+        if not title or crawl.EXCLUDED.search(title) or not research_screen.candidate(title):
             return
         link = item["url"]
         if not public(link):
@@ -179,6 +172,7 @@ def lead(item):
                 or p in ("workday", "builtin", "ycombinator")
                 or p in ALTERNATES
                 or product.candidate(title)
+                or row["category"] == product.CATEGORY
             ):
                 results.put(name, row)
                 if p in ALTERNATES:
@@ -533,11 +527,7 @@ class PublicSearch(Spider):
                         for h in domains
                     ]
                 )
-                terms = [
-                    term
-                    for term in dict.fromkeys((*product.QUERIES, *catalog["himalayas"]))
-                    if not crawl.EXCLUDED.search(term)
-                ]
+                terms = list(research_screen.queries(catalog))
                 groups.append(
                     [
                         self.hima(term, 1)
@@ -751,11 +741,7 @@ class PublicSearch(Spider):
                 count += 1
             elif (
                 not crawl.EXCLUDED.search(path)
-                and re.search(
-                    r"engineer|developer|architect|analyst|implementation|client|customer|onboarding|product",
-                    path,
-                    re.I,
-                )
+                and research_screen.candidate(path)
                 and crawl.nc.search(path.replace("_", " "))
             ):
                 if quick and count >= 3:

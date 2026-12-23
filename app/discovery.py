@@ -11,6 +11,7 @@ from feed_http import urlopen
 from zoneinfo import ZoneInfo
 
 import crawl
+import research_screen
 from dates import deadline
 from role_scope import active, calendar_day
 from storage import key
@@ -92,12 +93,7 @@ def jobdata(add, report, quick):
                     if crawl.EXCLUDED.search(j.get("title") or ""):
                         continue
                     if not crawl.nc.search(loc) and not (
-                        crawl.us.search(loc)
-                        and re.search(
-                            "engineer|developer|analyst|implementation|customer|client|onboarding|technical lead|product",
-                            j.get("title") or "",
-                            re.I,
-                        )
+                        crawl.us.search(loc) and research_screen.candidate(j.get("title"))
                     ):
                         continue
                     add(j["ats"], j["board"], bool(crawl.nc.search(loc)))

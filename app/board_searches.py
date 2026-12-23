@@ -14,6 +14,9 @@ ROLES = {
         "Growth Product Manager",
         "Technical Product Manager",
         "Product Operations",
+        "Product Analyst",
+        "Scrum Master",
+        "Agile Delivery Lead",
     ),
     "Product · Business analysis": (
         "Business Analyst",
@@ -26,6 +29,9 @@ ROLES = {
         "Client Success",
         "Implementation Consultant",
         "Customer Onboarding",
+        "Partner Success",
+        "Customer Enablement",
+        "Technical Account Manager",
     ),
     "Developer · Software development": (
         "Python Developer",
@@ -35,6 +41,8 @@ ROLES = {
         "Python FastAPI",
         "Software Developer",
         "Full Stack Python",
+        "API Developer",
+        "Scientific Software Developer",
     ),
 }
 

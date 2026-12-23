@@ -2,6 +2,7 @@
 
 import json
 import re
+import research_screen
 import sqlite3
 from collections import defaultdict
 from datetime import timedelta
@@ -29,10 +30,6 @@ STATE = re.compile(
 USA = re.compile(r"\b(?:united states|USA|US)\b", re.I)
 CAREERS = re.compile(
     r"\b(?:job[s]?|career[s]?|opportunit(?:y|ies)|vacancies|positions|openings|employment|join (?:our|us)|work (?:with|for) us|we.re hiring|next page)\b",
-    re.I,
-)
-ROLE = re.compile(
-    r"\b(?:product|analyst|analysis|scrum master|customer|implementation|onboarding|client|software|developer|programmer|backend|back end|python|engineer|technical account|full stack)\b",
     re.I,
 )
 ATS = {
@@ -255,7 +252,7 @@ def role_link(base, url, text):
         r"/(?:product-category|products|programs|divisions)/", path, re.I
     ) and not re.search(r"/(?:jobs?|postings?|careers?|positions?)/", path, re.I):
         return False
-    if not ROLE.search(text):
+    if not research_screen.candidate(text):
         return False
     if CAREERS.search(text) or belongs(urlsplit(url).hostname, PORTALS):
         return True

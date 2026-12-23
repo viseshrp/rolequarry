@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import crawl_guard
-import product
+import research_screen
 from storage import packed, request
 
 tz = ZoneInfo("America/New_York")
@@ -97,7 +97,7 @@ def progress(day, phase):
             "himalayas_queries",
         )
     }
-    planned["himalayas_queries"] = len(set(catalog.get("himalayas", [])).union(product.QUERIES))
+    planned["himalayas_queries"] = len(list(research_screen.queries(catalog)))
     for p in people:
         counts = {k: v.get(p, 0) for k, v in candidates.items() if v.get(p)}
         data = packed(

@@ -1,6 +1,7 @@
 """Stream fresh US discovery leads from the live Stapply platform manifest."""
 
 import runlog
+from research_screen import TITLE
 import hashlib
 import json
 import math
@@ -18,13 +19,6 @@ MAX_FILE = 2 * 1024**3
 EASTERN = ZoneInfo("America/New_York")
 # Large employers with NC campuses and the original NC discovery providers first.
 PRIORITY = "workday builtin greenhouse ashby lever smartrecruiters oracle phenom icims successfactors talentbrew eightfold adp dayforce rippling workable".split()
-TITLE = (
-    r"(?i)\b(engineer\w*|developers?|programmers?|sre|architects?|mlops|"
-    r"software|python|full.stack|backend|front.end|technical lead|tech lead|"
-    r"analysts?|analysis|requirements?|product owners?|PM|business|systems?|"
-    r"clients?|customer|accounts?|partner|onboarding|implementation\w*|"
-    r"enablement|adoption|engagement|consult\w*|product|delivery|uat)\b"
-)
 US = (
     r'(?i)\b(united states|us|usa|u\.s\.a?|"country_iso"\s*:\s*"US|'
     r"north[ -]carolina|n\.?c\.?|raleigh|durham|cary|chapel hill|charlotte|"
