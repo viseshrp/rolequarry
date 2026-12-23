@@ -154,6 +154,24 @@ class DiscoveryTests(unittest.TestCase):
             self.assertNotIn("agent", d.registry_url(key, 1))
             self.assertIn("NC", d.registry_url(key, 1))
 
+    def test_career_navigation_excludes_non_postings(self):
+        links = [
+            ("/products/", "Products"),
+            ("/product-category/bearing-repair/", "Product repair"),
+            ("/divisions/eipd/client-assistance-program", "Client assistance"),
+            ("/programs/technical-engineer", "Engineering"),
+            ("/vacancy/product-owner", "Product owner"),
+            ("/vacancy/client-success", "Client success"),
+        ]
+        base = "https://company.org/careers"
+        self.assertEqual(
+            list(regional.follow(base, links)),
+            [
+                ("detail", "https://company.org/vacancy/product-owner"),
+                ("detail", "https://company.org/vacancy/client-success"),
+            ],
+        )
+
     def test_portal_links_and_robot_spacing(self):
         page = "https://city.gov/"
         listing = "https://www.governmentjobs.com/careers/democity"

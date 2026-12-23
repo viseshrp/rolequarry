@@ -282,7 +282,8 @@ class PublicSearch(Spider):
         self.page_count = Counter()
 
     async def regional(self):
-        for name, url in regional.DIRECTORIES.items():
+        # Replay only the supplied snapshot in isolated regional checks.
+        for name, url in () if local_trial else regional.DIRECTORIES.items():
             try:
                 resp = await self.crawler.engine.download_async(
                     Request(url, meta={"download_maxsize": 20000000})

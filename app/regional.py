@@ -32,7 +32,7 @@ CAREERS = re.compile(
     re.I,
 )
 ROLE = re.compile(
-    r"\b(?:product|analyst|analysis|customer|implementation|onboarding|client|software|developer|programmer|backend|back end|python|engineer|technical account|full stack)\b",
+    r"\b(?:product|analyst|analysis|scrum master|customer|implementation|onboarding|client|software|developer|programmer|backend|back end|python|engineer|technical account|full stack)\b",
     re.I,
 )
 ATS = {
@@ -248,6 +248,30 @@ def detail_url(url):
     return url
 
 
+def role_link(base, url, text):
+    """A careers page can carry the whole site's navigation, including product catalogs."""
+    path = urlsplit(url).path
+    if re.search(
+        r"/(?:product-category|products|programs|divisions)/", path, re.I
+    ) and not re.search(r"/(?:jobs?|postings?|careers?|positions?)/", path, re.I):
+        return False
+    if not ROLE.search(text):
+        return False
+    if CAREERS.search(text) or belongs(urlsplit(url).hostname, PORTALS):
+        return True
+    if not CAREERS.search(base):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:analyst|manager|engineer|developer|scientist|programmer|designer|owner|specialist|"
+            r"associate|support|architect|consultant|coordinator|lead|director|success|scrum|"
+            r"senior|junior|python|backend|back end|full stack|intern|strategist)\b",
+            text,
+            re.I,
+        )
+    )
+
+
 def follow(base, links):
     """Extract boards first, then matching titles and public openings pages."""
     done = set()
@@ -262,9 +286,7 @@ def follow(base, links):
             continue
         path = unquote(urlsplit(url).path).replace("-", " ").replace("_", " ")
         text = caption[:300] + " " + path
-        if ROLE.search(text) and (
-            CAREERS.search(base) or CAREERS.search(text) or belongs(urlsplit(url).hostname, PORTALS)
-        ):
+        if role_link(base, url, text):
             yield "detail", url
         elif CAREERS.search(caption) or (
             urlsplit(base).hostname != urlsplit(url).hostname
