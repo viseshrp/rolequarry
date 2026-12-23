@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, sys.argv[1])
 import collect
+import diagnose
+import runlog
 import pacing
 from scrapy import Request
 from scrapy.crawler import CrawlerProcess
@@ -86,6 +88,7 @@ class Probe(collect.PublicSearch):
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    runlog.begin(Path(tmp), "2026-12-20", "trial")
     pacing.configure(Path(tmp), events.append)
     collect.stopped = set()
     collect.results = collect.batches.Results(Path(tmp), "2026-12-20")
@@ -103,7 +106,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 "ROBOTSTXT_OBEY": True,
                 "RETRY_ENABLED": False,
                 "REDIRECT_ENABLED": False,
-                "DOWNLOADER_MIDDLEWARES": {collect.PublicOnly: 50},
+                "DOWNLOADER_MIDDLEWARES": {runlog.Observe: 40, collect.PublicOnly: 50},
                 "DOWNLOADER": "paced_http.SharedSlots",
                 "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
                 "SCHEDULER_PRIORITY_QUEUE": "scrapy.pqueues.DownloaderAwarePriorityQueue",
@@ -130,6 +133,17 @@ with tempfile.TemporaryDirectory() as tmp:
     retry = [t for h, p, t in sent if h == "flaky.example.org" and p == "/test"]
     assert len(retry) == 2 and retry[1] - retry[0] >= 2.99, (sent, events)
     assert "https://flaky.example.org/test" in outcomes, outcomes
+    runlog.snapshot()
+    report = diagnose.summarize(runlog.current.path.parent)
+    assert report["counts"]["network_attempts"] == len(sent), report
+    assert report["counts"]["successful_retries"] == 1, report
+    assert report["transport"]["HTTP 503"] == 1, report
+    assert report["transport"]["HTTP 429"] == 3, report
+    assert report["transport"]["robots excluded"] == 1, report
+    assert report["transport"]["cooldown"] >= 1, report
+    assert report["transport"]["challenge"] == 1, report
+    assert not runlog.current.inflight
+    runlog.finish()
     collect.results.db.close()
     pacing.current.db.close()
     print("transport checks passed", len(sent), "synthetic transfers")

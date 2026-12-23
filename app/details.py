@@ -165,7 +165,7 @@ def _schema_nodes(obj):
                 yield from _schema_nodes(node[key])
 
 
-def _posting(response, url, source):
+def _posting(response, url, source, issues):
     text = response.text
     parts = urlsplit(url)
     host = parts.hostname
@@ -210,6 +210,7 @@ def _posting(response, url, source):
         " ".join(re.sub(r"<[^>]+>", " ", body).split()),
         re.I,
     ):
+        issues.append("posting marked closed")
         return
     special = _provider(response, source)
     if special:
@@ -251,6 +252,7 @@ def _posting(response, url, source):
     if len(postings) > 1:
         postings = [p for p in postings if p.get("url") == url]
         if len(postings) != 1:
+            issues.append("ambiguous postings")
             return
     if postings:
         job = postings[0]
@@ -465,21 +467,34 @@ def _microdata(response):
     )
 
 
-def parse(response, url, source, company=""):
+def parse(response, url, source, company="", observe=None):
     """Return one public job with its unmodified posting fields or no employer evidence."""
+    issues = []
+
+    def rejected(reason, exc=None):
+        if observe:
+            observe("parse", reason, url=response.url, source=source, http=response.status, exc=exc)
+
     if response.status != 200:
-        return
+        return rejected("non-success response")
     try:
-        if request_url(url, source) != url:
+        api = request_url(url, source) != url
+        if api:
             result = _api(url, json.loads(response.text))
         else:
-            result = _posting(response, url, source)
+            result = _posting(response, url, source, issues)
         if not result:
-            return
+            if issues:
+                return rejected(issues[0])
+            if api:
+                return rejected("no matching API record")
+            return rejected(
+                "unusable job schema" if "JobPosting" in response.text else "no recognized posting"
+            )
         raw, title, org, place, body, published, expiry, remote = result
         description = _plain(body)
         if not _name(title) or not description:
-            return
+            return rejected("missing title" if not _name(title) else "missing description")
         return dict(
             source=source,
             company=org or company or urlsplit(url).hostname,
@@ -502,5 +517,5 @@ def parse(response, url, source, company=""):
         RecursionError,
         OverflowError,
         OSError,
-    ):
-        return
+    ) as exc:
+        return rejected("parser exception", exc)

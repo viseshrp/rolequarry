@@ -1,5 +1,6 @@
 """A bounded, NC-first queue for public pages that require JavaScript."""
 
+import runlog
 import asyncio
 import heapq
 import json
@@ -67,17 +68,30 @@ def public_page(url):
         return False
 
 
+def render_exclusion(url, body, headers):
+    if not body:
+        return "empty response"
+    if len(body) > MAX_PAGE:
+        return "body too large"
+    if not public_page(url):
+        return "non-public page"
+    if not HTML.search(body[:1024]):
+        return "non-html"
+    if "Retry-After" in headers:
+        return "retry-after"
+    if "cf-mitigated" in headers:
+        return "challenge header"
+    if "Content-Disposition" in headers:
+        return "download"
+    if not SCRIPT.search(body):
+        return "no script"
+    if CHALLENGE.search(body):
+        return "challenge page"
+    return ""
+
+
 def candidate(url, body, headers):
-    return bool(
-        0 < len(body) <= MAX_PAGE
-        and public_page(url)
-        and HTML.search(body[:1024])
-        and "Retry-After" not in headers
-        and "cf-mitigated" not in headers
-        and "Content-Disposition" not in headers
-        and SCRIPT.search(body)
-        and not CHALLENGE.search(body)
-    )
+    return not render_exclusion(url, body, headers)
 
 
 WORKDAY_ASSETS = re.compile(r"(?:www|(?:prod-)?wd[0-9]+)\.myworkday(?:cdn)?\.com")
@@ -221,33 +235,61 @@ class Pool:
 
     def submit(self, response, kind, kwargs, nc):
         url = response.url
-        if (
-            response.status != 200
-            or url in self.seen
-            or self.blocked(url)
-            or not candidate(url, response.body, response.headers)
-        ):
+        source = "playwright/" + kind
+        if response.status != 200:
+            reason = "http status"
+        elif url in self.seen:
+            reason = "already seen"
+        elif self.blocked(url):
+            reason = "cooldown"
+        else:
+            reason = render_exclusion(url, response.body, response.headers)
+        if reason:
+            runlog.event("render", "skipped", source=source, url=url, nc=nc, reason=reason)
             return
         self.seen.add(url)
         host = urlsplit(url).hostname
         service = regional.service(host)
-        event = dict(p="playwright/" + kind, url=url, nc=nc)
+        event = dict(p=source, url=url, nc=nc)
         if self.failures >= 4:
+            runlog.event("render", "renderer unavailable", source=source, url=url, nc=nc)
             self.report(dict(event, status="renderer unavailable"))
             return
-        if (
-            self.count["total"] >= 1200
-            or (not nc and self.count["national"] >= 400)
-            or self.count[service] >= 120
-            or self.count[host, kind] >= (60 if service in regional.PORTALS else 12)
-        ):
-            self.report(dict(event, status="limit"))
-            return
+        caps = [
+            ("global", self.count["total"], 1200),
+            ("national", self.count["national"] if not nc else 0, 400),
+            ("service", self.count[service], 120),
+            ("host and kind", self.count[host, kind], 60 if service in regional.PORTALS else 12),
+        ]
+        for limit, seen, maximum in caps:
+            if seen >= maximum:
+                runlog.event(
+                    "render",
+                    "limit",
+                    source=source,
+                    url=url,
+                    nc=nc,
+                    limit=limit,
+                    seen=seen,
+                    total=maximum,
+                )
+                self.report(dict(event, status="limit"))
+                return
         blob = zlib.compress(response.body, 1)
         if self.bytes + len(blob) > MAX_QUEUE or len(self.pending) >= 1600:
+            runlog.event(
+                "render",
+                "queue full",
+                url=url,
+                source=source,
+                pending=len(self.pending),
+                queue_bytes=self.bytes,
+                limit="bytes" if self.bytes + len(blob) > MAX_QUEUE else "pages",
+            )
             self.report(dict(event, status="queue full"))
             return
         self.bytes += len(blob)
+        event["_start"] = runlog.time.monotonic()
         self.count.update(["total", service, (host, kind)])
         if not nc:
             self.count["national"] += 1
@@ -267,7 +309,16 @@ class Pool:
             _, _, _, event, kwargs, headers, blob = heapq.heappop(self.pending)
             self.bytes -= len(blob)
             url = event["url"]
+            started = runlog.time.monotonic()
+            queued = runlog.elapsed(event.pop("_start", started))
             if self.blocked(url) or self.failures >= 4:
+                runlog.event(
+                    "render",
+                    "stopped" if self.blocked(url) else "renderer unavailable",
+                    url=url,
+                    source=event["p"],
+                    queued_ms=queued,
+                )
                 self.report(
                     dict(event, status="stopped" if self.blocked(url) else "renderer unavailable")
                 )
@@ -283,9 +334,23 @@ class Pool:
                 else:
                     event["status"] = self.consume(url, body, kwargs)
             except Exception as exc:
+                runlog.event("exception", "render failed", source=event["p"], url=url, exc=exc)
                 if isinstance(exc, (FileNotFoundError, ConnectionRefusedError)):
                     self.failures += 1
                 event["status"] = type(exc).__name__
+            runlog.event(
+                "render",
+                event.get("status", "unknown"),
+                source=event["p"],
+                url=url,
+                elapsed_ms=runlog.elapsed(started),
+                queued_ms=queued,
+                assets=event.get("assets"),
+                served=event.get("served"),
+            )
+            for issue, count in event.get("resources", {}).items():
+                if issue not in ("loaded", "cache"):
+                    runlog.event("asset", issue, source=event["p"], url=url, count=count)
             self.report(event)
 
     async def fetch(self, base, url, kind, query, stats):
@@ -313,7 +378,12 @@ class Pool:
             url,
             **options,
             cb_kwargs={"p": "browser asset"},
-            meta={"download_timeout": 9, "download_maxsize": MAX_PAGE, "dont_redirect": True},
+            meta={
+                "diag_parent": base,
+                "download_timeout": 9,
+                "download_maxsize": MAX_PAGE,
+                "dont_redirect": True,
+            },
         )
         try:
             r = await self.spider.crawler.engine.download_async(req)

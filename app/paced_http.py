@@ -1,5 +1,6 @@
 """The last gate before I/O, including robots, inline requests and browser assets."""
 
+import runlog
 import asyncio
 from urllib.parse import urlsplit
 
@@ -24,6 +25,8 @@ class PacedHTTPS(HTTP11DownloadHandler):
 
     async def download_request(self, request):
         policy = pacing.current
+        waiting = runlog.time.monotonic()
+        request.meta["diag_step"] = "pacing"
         host = urlsplit(request.url).hostname.rstrip(".")
         try:
             # The slot has concurrency one. Earlier middleware checks cannot
@@ -33,6 +36,11 @@ class PacedHTTPS(HTTP11DownloadHandler):
         except pacing.DeferredSite as exc:
             raise IgnoreRequest("cooldown") from exc
         policy.start(host)
+        request.meta.update(
+            diag_step="transfer",
+            diag_wait=runlog.elapsed(waiting),
+            diag_transfer=runlog.time.monotonic(),
+        )
         robots = (
             request.meta.get("is_robotstxt_request") or urlsplit(request.url).path == "/robots.txt"
         )

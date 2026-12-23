@@ -1,5 +1,6 @@
 """NC-first public search, with independent discovery and job detail outcomes."""
 
+import runlog
 import asyncio
 import html
 import ipaddress
@@ -69,12 +70,17 @@ class PublicOnly:
         self.checked = set()
 
     async def process_request(self, request):
+        request.meta["diag_step"] = "policy"
         host = urlsplit(request.url).hostname
-        if not public(request.url) or host in stopped:
-            raise IgnoreRequest("not public or stopped")
+        if not public(request.url):
+            raise IgnoreRequest("non-public target")
+        if host in stopped:
+            raise IgnoreRequest("host stopped")
         if pacing.current.blocked(host):
             raise IgnoreRequest("cooldown")
         if host not in self.checked:
+            request.meta["diag_step"] = "dns"
+            started = runlog.time.monotonic()
             try:
                 addresses = await asyncio.wait_for(
                     asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM),
@@ -86,6 +92,8 @@ class PublicOnly:
             if not addresses or any(not ipaddress.ip_address(x[4][0]).is_global for x in addresses):
                 raise IgnoreRequest("non-public address")
             self.checked.add(host)
+            request.meta["diag_dns"] = runlog.elapsed(started)
+        request.meta["diag_step"] = "robots"
 
     def process_response(self, request, response):
         host = urlsplit(request.url).hostname.rstrip(".")
@@ -93,6 +101,7 @@ class PublicOnly:
             if browser_fallback.CHALLENGE.search(response.body[:8192]):
                 if not pacing.current.blocked(host):
                     pacing.current.result(host, 200, challenge=True)
+                runlog.network(request, "challenge", pacing.current, response=response)
                 raise IgnoreRequest("challenge")
             if (
                 request.meta.get("is_robotstxt_request")
@@ -107,6 +116,7 @@ class PublicOnly:
 
 
 def report(data):
+    runlog.outcome(data)
     p = data["p"]
     outcome = data["status"]
     summary[p][outcome] += 1
@@ -173,7 +183,10 @@ def lead(item):
                 results.put(name, row)
                 if p in ALTERNATES:
                     alternate[p][name] += 1
-    except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
+    except (KeyError, ValueError, AttributeError, TypeError, OverflowError) as exc:
+        runlog.event(
+            "exception", "bulk row", source=item.get("source"), url=item.get("url"), exc=exc
+        )
         summary["bulk row"]["invalid"] += 1
 
 
@@ -189,8 +202,11 @@ async def failed(failure):
     status = getattr(response, "status", None)
     host = urlsplit(req.url).hostname
     group = req.cb_kwargs["p"]
+    runlog.unobserved(req, failure.value, pacing.current)
     reason = str(status or failure.value.__class__.__name__)
     if isinstance(failure.value, IgnoreRequest):
+        if str(failure.value) in ("non-public address", "non-public target", "host stopped"):
+            reason = str(failure.value)
         if "robots" in str(failure.value).lower():
             reason = "robots"
         elif str(failure.value) in ("cooldown", "challenge"):
@@ -203,13 +219,22 @@ async def failed(failure):
             hops = req.meta.get("job_hops", 0)
             if dest and hops < 3 and public(dest) and not browser_stopped(dest):
                 report(dict(p=group, url=req.url, status="redirect " + reason))
-                return [req.replace(url=dest, meta={"job_hops": hops + 1})]
+                return [req.replace(url=dest, meta={"job_hops": hops + 1, "diag_parent": req.url})]
     if (
         not browser_stopped(req.url)
         and req.method == "GET"
         and not req.meta.get("job_retry")
         and budget.allow(pacing.service(host), group, reason)
     ):
+        runlog.event(
+            "retry",
+            "scheduled",
+            source=group,
+            url=req.url,
+            exc=failure.value,
+            attempt=1,
+            decision="retry once",
+        )
         report(dict(p=group, url=req.url, status="retry " + reason))
         # Return to the scheduler. The transport rechecks the deadline on dispatch.
         return [
@@ -219,6 +244,22 @@ async def failed(failure):
                 meta={**req.meta, "job_retry": True, "download_timeout": 40},
             )
         ]
+    runlog.event(
+        "request",
+        "stopped",
+        url=req.url,
+        source=group,
+        exc=failure.value,
+        reason=reason,
+        attempt=2 if req.meta.get("job_retry") else 1,
+        decision="cooldown"
+        if browser_stopped(req.url)
+        else "method not retried"
+        if req.method != "GET"
+        else "already retried"
+        if req.meta.get("job_retry")
+        else budget.denial(pacing.service(host), group, reason),
+    )
     report(dict(p=group, url=req.url, status=reason))
 
 
@@ -239,9 +280,12 @@ class PublicSearch(Spider):
         crawler.signals.connect(spider.wait_for_browser, signal=signals.spider_idle)
         crawler.signals.connect(spider.begin_checkpoints, signal=signals.spider_opened)
         crawler.signals.connect(spider.end_checkpoints, signal=signals.spider_closed)
+        crawler.signals.connect(runlog.spider_error, signal=signals.spider_error, weak=False)
+        crawler.signals.connect(runlog.dropped, signal=signals.request_dropped, weak=False)
         return spider
 
     def begin_checkpoints(self):
+        runlog.heartbeat(self)
         # A stalled engine can otherwise strand the final block of <200 captures.
         if results.db.in_transaction:
             results.db.commit()
@@ -282,11 +326,14 @@ class PublicSearch(Spider):
         self.page_count = Counter()
 
     async def regional(self):
+        runlog.phase("regional directories")
         # Replay only the supplied snapshot in isolated regional checks.
         for name, url in () if local_trial else regional.DIRECTORIES.items():
             try:
                 resp = await self.crawler.engine.download_async(
-                    Request(url, meta={"download_maxsize": 20000000})
+                    Request(
+                        url, meta={"download_maxsize": 20000000, "diag_source": "directory/" + name}
+                    )
                 )
                 if resp.status != 200:
                     report(dict(p="directory/" + name, url=url, status=str(resp.status)))
@@ -294,13 +341,18 @@ class PublicSearch(Spider):
                 n = directory.refresh(name, regional.directory(name, resp.json()))
                 report(dict(p="directory/" + name, url=url, status="ok", locations=n))
             except Exception as e:
+                runlog.event(
+                    "exception", "invalid directory", exc=e, source="directory/" + name, url=url
+                )
                 report(dict(p="directory/" + name, url=url, status=type(e).__name__))
         if not local_trial:
             try:
                 await local_directories.refresh(directory, self.crawler.engine, report)
             except Exception as exc:
+                runlog.event("exception", "directory refresh", exc=exc)
                 # Directory outages must not prevent the regular employer and job feeds.
                 report(dict(p="directory/local", status=type(exc).__name__))
+        runlog.phase("employer plan")
         plan = directory.plan()
         local = sum(int(s["nc"]) for _, s in plan)
         report(
@@ -313,6 +365,7 @@ class PublicSearch(Spider):
             )
         )
         print("Employer discovery", len(plan), "NC", local)
+        runlog.phase("careers")
         for target, seed in plan:
             if local_trial and not seed["nc"]:
                 continue
@@ -446,11 +499,13 @@ class PublicSearch(Spider):
                     yield req
                 directory.mark(self.visited)
             except Exception as exc:
+                runlog.event("exception", "employer plan", exc=exc)
                 report(dict(p="employer index", status=type(exc).__name__))
                 if local_trial:
                     raise
         if local_trial:
             return
+        runlog.phase("boards and details")
         for local in (True, False):
             groups = []
             for p, pool in boards.items():
@@ -591,12 +646,14 @@ class PublicSearch(Spider):
                     IndexError,
                     OverflowError,
                 ) as e:
+                    if not h["errors"]:
+                        runlog.event("exception", "board entry", source=p, url=response.url, exc=e)
                     h["errors"] += 1
                     h["error_type"] = type(e).__name__
             if h["errors"]:
                 h["status"] = "partial"
-        except (ValueError, KeyError, TypeError):
-            pass
+        except (ValueError, KeyError, TypeError) as exc:
+            runlog.event("exception", "board parse", source=p, url=response.url, exc=exc)
         finally:
             report(h)
 
@@ -611,6 +668,7 @@ class PublicSearch(Spider):
             response.url if redirected else site["url"],
             site["source"],
             company=site.get("company", ""),
+            observe=runlog.event,
         )
         h = dict(
             p=p, url=response.url, status="ok" if obj else "no posting", nc=site.get("nc", False)
@@ -656,8 +714,9 @@ class PublicSearch(Spider):
                         row["source_fields"]["rendered_by"] = "Playwright"
                     results.put(name, row)
                     h["matched"] = h.get("matched", 0) + 1
-            except (ValueError, TypeError, KeyError, AttributeError):
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 h["status"] = "invalid detail"
+                runlog.event("exception", "invalid detail", url=response.url, source=p, exc=exc)
         report(h)
         if rendered:
             return "matched" if h.get("matched") else h["status"]
@@ -732,7 +791,8 @@ class PublicSearch(Spider):
             rows = data if isinstance(data, list) else data["jobs"]
             if not isinstance(rows, list):
                 raise ValueError()
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as exc:
+            runlog.event("exception", "invalid feed", url=response.url, source=p, exc=exc)
             report(dict(p=p, url=response.url, status="invalid feed"))
             return
         errors = 0
@@ -742,7 +802,8 @@ class PublicSearch(Spider):
                 if obj:
                     for name, row in discovery.normalize(obj):
                         results.put(name, row)
-            except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+                runlog.event("exception", "feed row", url=response.url, source=p, exc=exc)
                 errors += 1
         report(
             dict(
@@ -782,6 +843,20 @@ if __name__ == "__main__":
     os.umask(0o077)
     day = sys.argv[1]
     folder = Path(sys.argv[2])
+    mode = (
+        "scheduled"
+        if "--scheduled" in sys.argv
+        else "trial"
+        if "--regional-nc" in sys.argv
+        else "quick"
+        if "--quick" in sys.argv
+        else "product"
+        if "--pm-only" in sys.argv
+        else "manual"
+    )
+    runlog.begin(folder, day, mode)
+    runlog.guard_process()
+    runlog.phase("catalog")
     quick = "--quick" in sys.argv
     folder.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(Path("/data/sources.json").read_text())
@@ -825,7 +900,9 @@ if __name__ == "__main__":
                     if event["status"] in ("403", "429"):
                         stopped.add(urlsplit(event["url"]).hostname)
     else:
+        runlog.phase("discovery feeds")
         discovery.jobdata(add, report, quick)
+        runlog.phase("bulk feeds")
         bulk.run(folder, lead, report, quick, employers=directory)
     for source, counts in alternate.items():
         log.write(
@@ -840,12 +917,13 @@ if __name__ == "__main__":
             + "\n"
         )
     print("After discovery", sum(map(len, boards.values())), "boards", len(sites), "details")
+    runlog.phase("scrapy")
     proc = CrawlerProcess(
         settings={
             "ROBOTSTXT_OBEY": True,
             "RETRY_ENABLED": False,
             "REDIRECT_ENABLED": False,
-            "DOWNLOADER_MIDDLEWARES": {PublicOnly: 50},
+            "DOWNLOADER_MIDDLEWARES": {runlog.Observe: 40, PublicOnly: 50},
             "DOWNLOADER": "paced_http.SharedSlots",
             "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
             "METAREFRESH_ENABLED": False,
@@ -878,6 +956,7 @@ if __name__ == "__main__":
         raise RuntimeError("crawler did not run")
     if crawler.stats.get_value("spider_exceptions/count", 0):
         summary["spider"]["exceptions"] = crawler.stats.get_value("spider_exceptions/count")
+    runlog.phase("packaging")
     log.close()
     parts = {
         p: results.finish(p, summary)
@@ -885,3 +964,13 @@ if __name__ == "__main__":
     }
     batches.atomic(folder / (day + ".ready"), packed(parts).encode())
     print("Published to outbox", day, parts)
+    runlog.event(
+        "run",
+        "packaged",
+        parts=sum(parts.values()),
+        queued=results.count,
+        failures=crawler.stats.get_value("spider_exceptions/count", 0),
+    )
+    if mode != "scheduled":
+        runlog.snapshot()
+    runlog.finish()

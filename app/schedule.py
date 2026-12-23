@@ -1,3 +1,4 @@
+import runlog
 import hashlib
 import json
 import os
@@ -35,14 +36,34 @@ def send():
             raise ValueError("unknown recipient")
         if receipt.exists() and receipt.stat().st_size == 64:
             continue
+        runlog.scheduled(folder, f.stem[:10])
+        started = time.monotonic()
+        profile = "engineering" if people.index(person) == 0 else "business"
         try:
             payload = f.read_bytes()
             sha = request(private, person, "POST", "/push", payload).decode()
             if sha != hashlib.sha256(payload).hexdigest():
                 raise ValueError("batch receipt")
             receipt.write_text(sha)
+            runlog.event(
+                "delivery",
+                "verified",
+                profile=profile,
+                sequence=int(part) if part.isdecimal() and len(part) <= 10 else 0,
+                elapsed_ms=runlog.elapsed(started),
+                bytes=len(payload),
+            )
             print("Verified upload", f.stem)
         except Exception as e:
+            runlog.event(
+                "delivery",
+                "failed",
+                profile=profile,
+                sequence=int(part) if part.isdecimal() and len(part) <= 10 else 0,
+                elapsed_ms=runlog.elapsed(started),
+                exc=e,
+                decision="retain for next sync",
+            )
             failures.append((f.stem, type(e).__name__))
     if failures:
         raise RuntimeError(failures)
@@ -92,29 +113,49 @@ def progress(day, phase):
         try:
             request(private, p, "POST", "/progress", data)
         except Exception as exc:
-            print("Progress delivery delayed", p, type(exc).__name__)
+            runlog.event(
+                "delivery",
+                "progress failed",
+                phase=phase,
+                exc=exc,
+                profile="engineering" if people.index(p) == 0 else "business",
+            )
+            print("Progress delivery delayed", type(exc).__name__)
 
 
 def cycle():
     day = due(datetime.now(tz))
+    runlog.scheduled(folder, day)
     attempt = folder / (day + ".expanded.attempt")
     if not attempt.exists():
         attempt.touch()
-        with subprocess.Popen([sys.executable, "collect.py", day, str(folder)]) as proc:
+        runlog.event("run", "scheduled")
+        with subprocess.Popen(
+            [sys.executable, "collect.py", day, str(folder), "--scheduled"]
+        ) as proc:
             reason = crawl_guard.watch(proc, folder, day, progress)
+        runlog.event("watchdog", reason or "child exited", exit_code=proc.returncode)
         if reason:
             print("Collector stopped", reason, proc.returncode)
             if not crawl_guard.salvage(folder, day, people, reason):
+                runlog.event("run", "recovery failed", reason=reason)
                 progress(day, "failed")
                 raise RuntimeError("collection failed: " + reason)
+            runlog.event("watchdog", "checkpoint recovered", reason=reason)
     ready = folder / (day + ".ready")
     pending = ready.exists() and not (folder / (day + ".delivered")).exists()
     if pending:
         progress(day, "syncing")
     send()
+    runlog.scheduled(folder, day)
     if pending:
         progress(day, "partial" if (folder / (day + ".partial-run")).exists() else "complete")
         (folder / (day + ".delivered")).touch()
+        runlog.event(
+            "run", "partial" if (folder / (day + ".partial-run")).exists() else "delivered"
+        )
+
+        runlog.snapshot()
 
 
 def healthy():
@@ -146,7 +187,9 @@ if __name__ == "__main__":
         try:
             cycle()
         except Exception as exc:
-            print("Cycle failed", type(exc).__name__, str(exc)[:100])
+            runlog.event("exception", "cycle failed", exc=exc)
+            runlog.snapshot()
+            print("Cycle failed", type(exc).__name__)
         now = datetime.now(tz)
         target = datetime.combine(now.date() + timedelta(days=now.hour >= 6), walltime(6), tz)
         time.sleep(min(900, max(1, target.timestamp() - time.time())))

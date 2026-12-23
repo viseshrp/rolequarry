@@ -1,5 +1,6 @@
 """Bound collection without rerunning a crawl or losing the committed queue."""
 
+import runlog
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
@@ -56,11 +57,24 @@ def watch(proc, folder, day, progress):
         if now - started >= HARD_LIMIT or now - changed >= STALL:
             why = "deadline" if now - started >= HARD_LIMIT else "stalled"
             # Reap before reading SQLite or deciding whether the child failed.
+            runlog.event(
+                "watchdog",
+                why,
+                elapsed_ms=int((now - started) * 1000),
+                idle_s=int(now - changed),
+                decision="kill",
+            )
             proc.kill()
             proc.wait()
             return why
         remaining = min(STALL - (now - changed), HARD_LIMIT - (now - started))
         if not diagnosed and remaining <= 300 and (folder / (day + ".trace-enabled")).exists():
+            runlog.event(
+                "watchdog",
+                "request stack",
+                elapsed_ms=int((now - started) * 1000),
+                idle_s=int(now - changed),
+            )
             proc.send_signal(signal.SIGUSR1)
             diagnosed = True
         # Scrapy implements graceful, fast, then reactor stop. The third path
@@ -76,6 +90,13 @@ def watch(proc, folder, day, progress):
             batches.atomic(
                 folder / (day + ".partial-run"),
                 packed(dict(reason=reason, stage=interrupts + 1)).encode(),
+            )
+            runlog.event(
+                "watchdog",
+                "interrupt",
+                reason=reason,
+                stage_number=interrupts + 1,
+                idle_s=int(now - changed),
             )
             proc.send_signal(signal.SIGINT)
             interrupts += 1
@@ -147,6 +168,8 @@ def diagnose(spider):
             frame = getattr(frame, "cr_await", None)
         waits["/".join(names)] += 1
     engine = spider.crawler.engine
+    for wait, count in waits.most_common(12):
+        runlog.event("watchdog", "async wait", where=wait[-84:], count=count)
     print(
         "Idle diagnostics",
         packed(

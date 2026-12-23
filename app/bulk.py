@@ -1,5 +1,6 @@
 """Stream fresh US discovery leads from the live Stapply platform manifest."""
 
+import runlog
 import hashlib
 import json
 import math
@@ -168,6 +169,7 @@ def run(folder, emit, report, quick=False, employers=None):
     try:
         data = manifest()
     except Exception as exc:
+        runlog.event("exception", "manifest", source="stapply", url=MANIFEST, exc=exc)
         report(dict(p="stapply", slug="manifest", status=type(exc).__name__, url=MANIFEST))
         return
     feeds = data["by_ats"]
@@ -188,6 +190,8 @@ def run(folder, emit, report, quick=False, employers=None):
     }
     with duckdb.connect(config=config) as db:
         for platform in order:
+            runlog.event("phase", "bulk platform", source="stapply/" + platform)
+            started = runlog.time.monotonic()
             now = datetime.now(timezone.utc)
             item = feeds[platform]
             result = dict(
@@ -215,11 +219,24 @@ def run(folder, emit, report, quick=False, employers=None):
                                 platform, regional.leads(db, path, now)
                             )
                         except Exception as exc:
+                            runlog.event(
+                                "exception", "index refresh", source="stapply/" + platform, exc=exc
+                            )
                             report(
                                 dict(p="employer index", slug=platform, status=type(exc).__name__)
                             )
             except HTTPError as exc:
                 result["status"] = str(exc.code)
             except Exception as exc:
+                runlog.event("exception", "feed processing", source="stapply/" + platform, exc=exc)
                 result["status"] = type(exc).__name__
+            runlog.event(
+                "feed",
+                result["status"],
+                source="stapply/" + platform,
+                elapsed_ms=runlog.elapsed(started),
+                cached=result.get("cached"),
+                rows=result.get("rows"),
+                leads=result.get("leads"),
+            )
             report(result)

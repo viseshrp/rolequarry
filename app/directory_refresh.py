@@ -1,5 +1,6 @@
 """Refresh directory data once, without running a second jobs crawl or sending batches."""
 
+import runlog
 import argparse
 import json
 import os
@@ -40,11 +41,14 @@ def main():
         folder / (day + ".delivered")
     ).exists():
         parser.error("wait for today's crawl to finish")
+    runlog.begin(folder, day, "directories", "refresh")
+    runlog.guard_process()
     index = regional.Index(folder, day)
     complete = []
     statuses = {}
 
     def record(data):
+        runlog.outcome(data)
         if data["p"].startswith("directory/"):
             statuses[data["p"][10:]] = data["status"]
             print(json.dumps(data), flush=True)
@@ -56,7 +60,7 @@ def main():
             "ROBOTSTXT_OBEY": True,
             "RETRY_ENABLED": False,
             "REDIRECT_ENABLED": False,
-            "DOWNLOADER_MIDDLEWARES": {collect.PublicOnly: 50},
+            "DOWNLOADER_MIDDLEWARES": {runlog.Observe: 40, collect.PublicOnly: 50},
             "DOWNLOADER": "paced_http.SharedSlots",
             "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
             "METAREFRESH_ENABLED": False,
@@ -76,9 +80,13 @@ def main():
         )
         proc.start()
         if not complete or not statuses or any(v != "ok" for v in statuses.values()):
+            runlog.event("run", "incomplete", failures=sum(v != "ok" for v in statuses.values()))
             raise SystemExit("incomplete refresh, see per-source results")
+        runlog.event("run", "complete", total=len(statuses))
     finally:
         index.db.close()
+        runlog.snapshot()
+        runlog.finish()
 
 
 if __name__ == "__main__":

@@ -48,6 +48,8 @@ See the [Compose guide](docs/hosting.md) to initialize empty libraries and opt i
 
 For LinkedIn, Glassdoor and Indeed, `python app/board_searches.py` generates a page of manual search links. It never signs into accounts or submits an application.
 
+[Crawl diagnostics](docs/diagnostics.md) show which sources failed, which retries recovered and whether each profile received its batches.
+
 ## Development
 
 ```sh

@@ -1,5 +1,6 @@
 """Public employer feed normalization. No browser, credential or application submission."""
 
+import runlog
 import hashlib
 import html
 import re
@@ -66,10 +67,10 @@ def clean(s):
 
 def make(p, slug, parser, r, url, stamp, day):
     if r.get("isListed") is False:
-        return
+        return runlog.screen({"source": p}, "unlisted")
     title = r.get("text" if p == "lever" else "title") or ""
     if not title or skip.search(title):
-        return
+        return runlog.screen({"source": p}, "excluded title" if title else "missing title")
     if p == "lever":
         cat = r.get("categories") or {}
         parts = [cat.get("location"), *(cat.get("allLocations") or []), r.get("country")]
@@ -114,7 +115,7 @@ def make(p, slug, parser, r, url, stamp, day):
     wp = str(r.get("workplaceType") or ("remote" if r.get("isRemote") else ""))
     scope = geography(loc, wp, title)
     if not scope:
-        return
+        return runlog.screen({"source": p}, "out of scope location" if loc else "missing location")
     if (
         len(desc) < 750
         or desc.endswith(("...", "…"))
@@ -124,10 +125,17 @@ def make(p, slug, parser, r, url, stamp, day):
             re.I,
         )
     ):
-        return
+        return runlog.screen(
+            {"source": p},
+            "short description"
+            if len(desc) < 750
+            else "truncated description"
+            if desc.endswith(("...", "…"))
+            else "closed or evergreen",
+        )
     matches = list(eligible(title, desc, scope))
     if not matches:
-        return
+        return runlog.screen({"source": p}, "no profile match")
     job = parser._parse_job(r.copy()).model_dump(mode="json")
     link = job["url"]
     k = key(link)
@@ -137,7 +145,8 @@ def make(p, slug, parser, r, url, stamp, day):
     if written and (not calendar_day(expiry) or calendar_day(written) < calendar_day(expiry)):
         expiry = written
     if not active(pub, expiry, today):
-        return
+        return runlog.screen({"source": p}, runlog.date_failure(pub, expiry, today, calendar_day))
+    runlog.screen({"source": p}, "accepted")
     for person, role in matches:
         yield (
             person,

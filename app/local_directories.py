@@ -1,5 +1,6 @@
 """Local employer directories. Keep organizational names and locations, never contact lists."""
 
+import runlog
 import asyncio
 import csv
 import io
@@ -406,6 +407,14 @@ class DirectoryStore:
         ).fetchone()
         minimum = max(MINIMUM.get(key, 1), previous[0] // 2 if previous else 0)
         if len(values) < minimum:
+            runlog.event(
+                "directory",
+                "below minimum",
+                source="directory/" + key,
+                available=len(values),
+                minimum=minimum,
+                decision="retain snapshot" if previous else "no snapshot",
+            )
             raise ValueError("incomplete directory")
         with self.db:
             self.db.execute("DELETE FROM directory_rows WHERE source=? AND part=?", (key, part))
@@ -524,16 +533,30 @@ async def refresh(index, engine, report, private=Path("/private"), only=None):
     gate = asyncio.Semaphore(5)
     outcomes = {}
 
-    async def get(url):
-        async with gate:
-            response = await engine.download_async(
-                Request(url, meta={"download_maxsize": 12_000_000})
-            )
-        if response.status != 200:
-            raise FetchError(str(response.status))
-        return response.body
-
     async def one(key):
+        started = runlog.time.monotonic()
+        last = ROOTS[key]
+        step = "fetch"
+        page = 0
+        updated = 0
+
+        async def get(url):
+            nonlocal page, last, step
+            page += 1
+            last = url
+            step = "fetch"
+            async with gate:
+                response = await engine.download_async(
+                    Request(
+                        url,
+                        meta={"download_maxsize": 12_000_000, "diag_source": "directory/" + key},
+                    )
+                )
+            if response.status != 200:
+                raise FetchError(str(response.status))
+            step = "parse"
+            return response.body
+
         try:
             async with asyncio.timeout(330):
                 if key in PROFILES:
@@ -541,6 +564,7 @@ async def refresh(index, engine, report, private=Path("/private"), only=None):
                     async for part, rows in profile_lists(key, get, store.day):
                         store.replace(key, part, rows)
                         refreshed = True
+                        updated += 1
                     if not refreshed:
                         raise ValueError("empty directory")
                     await store.resolve_profiles(key, get)
@@ -551,11 +575,37 @@ async def refresh(index, engine, report, private=Path("/private"), only=None):
                         parser = parse_table if key in ("municipal", "ipeds") else parse_cards
                         rows = parser(key, await get(ROOTS[key]))
                     store.replace(key, ROOTS[key], rows)
+                    updated += 1
             outcomes[key] = "ok"
-        except FetchError as e:
-            outcomes[key] = str(e)
-        except Exception as e:
-            outcomes[key] = type(e).__name__
+        except Exception as exc:
+            outcomes[key] = str(exc) if isinstance(exc, FetchError) else type(exc).__name__
+            previous = store.db.execute(
+                "SELECT max(updated) FROM directory_updates WHERE source=?", (key,)
+            ).fetchone()[0]
+            runlog.event(
+                "directory",
+                "refresh failed",
+                source="directory/" + key,
+                url=last,
+                step=step,
+                exc=exc,
+                http=int(str(exc)) if isinstance(exc, FetchError) else None,
+                decision="partial update"
+                if updated
+                else "retain snapshot"
+                if previous
+                else "no snapshot",
+                retained=previous,
+            )
+        finally:
+            runlog.event(
+                "directory",
+                outcomes.get(key, "interrupted"),
+                source="directory/" + key,
+                pages=page,
+                kept=updated,
+                elapsed_ms=runlog.elapsed(started),
+            )
 
     await asyncio.gather(*(one(k) for k in ROOTS if only is None or k in only))
     export = private / "nc-registrations.csv"
@@ -566,6 +616,7 @@ async def refresh(index, engine, report, private=Path("/private"), only=None):
             store.replace("nc-export", "private", parse_table("nc-export", export.read_bytes()))
             outcomes["nc-export"] = "ok"
         except Exception as exc:
+            runlog.event("directory", "export failed", source="directory/nc-export", exc=exc)
             outcomes["nc-export"] = type(exc).__name__
     stats = store.publish()
     for key, status in sorted(outcomes.items()):

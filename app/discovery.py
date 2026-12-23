@@ -1,5 +1,6 @@
 """Normalize public directory data without confusing it with employer confirmation."""
 
+import runlog
 import gzip
 import hashlib
 import json
@@ -67,6 +68,13 @@ def jobdata(add, report, quick):
         if not paths or not re.fullmatch("[a-f0-9]{40}", meta["sha"]):
             raise ValueError()
     except Exception as e:
+        runlog.event(
+            "exception",
+            "dataset manifest",
+            url=base + "/api/datasets/" + repo,
+            source="jobdatalabs",
+            exc=e,
+        )
         report(dict(p="jobdatalabs", status=type(e).__name__))
         return
     for path in paths[:1] if quick else paths:
@@ -96,6 +104,9 @@ def jobdata(add, report, quick):
                     n += 1
             report(dict(p="jobdatalabs", slug=path, status="ok", leads=n))
         except Exception as e:
+            runlog.event(
+                "exception", "dataset shard", url=url, source="jobdatalabs", exc=e, leads=n
+            )
             report(
                 dict(p="jobdatalabs", slug=path, status=str(getattr(e, "code", type(e).__name__)))
             )
@@ -107,7 +118,7 @@ def board_item(provider, r, url):
     title = r.get("jobTitle") or r.get("title") or r.get("position")
     link = r.get("applicationLink") or r.get("url") or r.get("link") or r.get("guid")
     if not title or not link:
-        return
+        return runlog.screen({"source": provider}, "missing title" if not title else "missing URL")
     company = (
         r.get("companyName") or r.get("company") or (r.get("hiringOrganization") or {}).get("name")
     )
@@ -162,41 +173,50 @@ def normalize(j, verified=False):
     title = j["title"]
     loc = j["location"]
     link = j["url"]
-    if (
-        not title
-        or not loc
-        or not j["company"]
-        or not link
-        or not public(link)
-        or crawl.skip.search(title)
-    ):
-        return
+    if not title or not loc or not j["company"] or not link:
+        return runlog.screen(
+            j,
+            "missing title"
+            if not title
+            else "missing location"
+            if not loc
+            else "missing employer"
+            if not j["company"]
+            else "missing URL",
+        )
+    if not public(link):
+        return runlog.screen(j, "unsafe URL")
+    if crawl.skip.search(title):
+        return runlog.screen(j, "excluded title")
     wp = "remote" if j.get("remote") else ""
     scope = crawl.geography(loc, wp, title)
     if not scope:
-        return
+        return runlog.screen(j, "out of scope location")
     desc = j["description"].strip()
     if not desc or len(desc) < 750:
-        return
+        return runlog.screen(j, "short description")
     rows = list(crawl.eligible(title, desc, scope))
     if not rows:
-        return
+        return runlog.screen(j, "no profile match")
     if re.search(r"<(?:p|div|br|li|ul|h\d)\b", desc, re.I):
         desc = crawl.clean(desc)
     if len(desc) < 1100 or len(desc.split()) < 160 or desc.endswith(("...", "…")):
-        return
+        return runlog.screen(
+            j, "truncated description" if desc.endswith(("...", "…")) else "short description"
+        )
     if re.search(
         r"no longer accepting applications|position (?:has been filled|is closed)|posting has expired|evergreen posting",
         desc,
         re.I,
     ):
-        return
+        return runlog.screen(j, "closed or evergreen")
     now = datetime.now(ZoneInfo("America/New_York"))
     pub = iso(j.get("published"))
     expiry = closing(j)
     if not active(pub, expiry, now.date()):
-        return
+        return runlog.screen(j, runlog.date_failure(pub, expiry, now.date(), calendar_day))
     k = key(link)
+    runlog.screen(j, "accepted")
     for person, category in rows:
         yield (
             person,

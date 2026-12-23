@@ -48,7 +48,7 @@ class TransientBudget:
         self.hosts = set()
         self.groups = Counter()
 
-    def allow(self, host, group, reason):
+    def denial(self, host, group, reason):
         if reason not in (
             "408",
             "500",
@@ -64,8 +64,17 @@ class TransientBudget:
             "TCPTimedOutError",
             "ConnectionResetError",
         ):
-            return False
-        if host in self.hosts or self.groups[group] >= 3 or len(self.hosts) >= 60:
+            return "not transient"
+        if host in self.hosts:
+            return "service retry budget"
+        if self.groups[group] >= 3:
+            return "source retry budget"
+        if len(self.hosts) >= 60:
+            return "global retry budget"
+        return ""
+
+    def allow(self, host, group, reason):
+        if self.denial(host, group, reason):
             return False
         self.hosts.add(host)
         self.groups[group] += 1

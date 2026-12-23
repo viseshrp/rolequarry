@@ -1,5 +1,6 @@
 """Keep peak memory independent of total daily results. Publish immutable parts."""
 
+import runlog
 import gzip
 import hashlib
 import json
@@ -65,11 +66,19 @@ class Results:
         row["record"] = "E-" + self.day.replace("-", "") + "-" + k[:20]
         rank = 2 if row["verification"] == "Employer" else 1
         nc = int(row["scope"] == "North Carolina")
-        self.db.execute(
+        cursor = self.db.execute(
             """INSERT INTO queue VALUES(?,?,?,?,?)
             ON CONFLICT(person,posting) DO UPDATE SET rank=excluded.rank,local=excluded.local,blob=excluded.blob
             WHERE (excluded.rank,excluded.local)>(queue.rank,queue.local)""",
             (person, k, rank, nc, gzip.compress(packed(row).encode(), compresslevel=1, mtime=0)),
+        )
+        runlog.event(
+            "queue",
+            "saved" if cursor.rowcount else "duplicate",
+            url=row.get("posting_url"),
+            source=row.get("source"),
+            nc=nc,
+            profile="engineering" if person == "developer" else "business",
         )
         self.count += 1
         if self.count % 200 == 0 or time.monotonic() - self.last_commit >= 30:
@@ -188,5 +197,14 @@ class Results:
             unchanged,
             "parts",
             seq,
+        )
+        runlog.event(
+            "package",
+            "ready",
+            profile="engineering" if person == "developer" else "business",
+            jobs=stats[0],
+            nc_matches=stats[1],
+            observed=unchanged,
+            parts=seq,
         )
         return seq
