@@ -234,7 +234,17 @@ def main():
     for verb in ("serve", "demo"):
         web = commands.add_parser(verb)
         web.add_argument("--port", type=int, default=18139)
+    import research
+
+    research.configure(
+        commands.add_parser(
+            "research", help="Recover captures, audit sources and export role reports"
+        )
+    )
     args = p.parse_args()
+    if args.command == "research":
+        research.run(args)
+        return
     store = args.store.resolve()
     if args.command == "demo":
         # The demo never opens an existing archive or starts the crawler.

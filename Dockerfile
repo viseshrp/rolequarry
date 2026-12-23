@@ -25,6 +25,14 @@ COPY app /app
 USER 1000:1000
 CMD ["python","schedule.py"]
 
+FROM base AS research
+RUN pip install --no-cache-dir --only-binary=:all: duckdb==2.0.1 reportlab==5.2.0 pypdf==7.4.2 tzdata
+COPY app /app
+USER 1000:1000
+ENV TZ=America/New_York
+ENTRYPOINT ["python","-B","research.py"]
+CMD ["--help"]
+
 FROM hub AS lake
 USER root
 RUN pip install --no-cache-dir --only-binary=:all: duckdb==2.0.1 tzdata

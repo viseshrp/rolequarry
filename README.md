@@ -50,6 +50,8 @@ For LinkedIn, Glassdoor and Indeed, `python app/board_searches.py` generates a p
 
 [Crawl diagnostics](docs/diagnostics.md) show which sources failed, which retries recovered and whether each profile received its batches.
 
+[Research tools](docs/research.md) recover captured postings, search private historical scripts and build verified offline reports for either profile.
+
 ## Development
 
 ```sh
