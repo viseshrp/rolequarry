@@ -80,6 +80,88 @@ class DiscoveryTests(unittest.TestCase):
         self.index.refresh("feed", [])
         self.assertEqual(self.store.publish()["nc-export"]["targets"], 0)
 
+    @unittest.skipUnless(find_spec("scrapy"), "worker HTTP dependencies")
+    def test_profile_handoff_from_directory_to_posting(self):
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        from scrapy.http import HtmlResponse
+        from contextlib import ExitStack
+
+        with patch.object(sys, "path", [str(APP), *sys.path]):
+            import collect
+        self.store.replace(
+            "nc-export", "private", [d.row("Demo Regional", "Durham", url="demo.org")]
+        )
+        self.store.publish()
+        root, seed = self.index.plan()[0]
+        seed["root"] = root
+        outputs = []
+        saved = SimpleNamespace(put=lambda person, record: outputs.append((person, record)))
+        spider = collect.PublicSearch()
+        events = []
+
+        def respond(req, body):
+            response = HtmlResponse(url=req.url, body=body.encode(), encoding="utf8", request=req)
+            return req.callback(response, **req.cb_kwargs)
+
+        today = datetime.now(ZoneInfo("America/New_York")).date()
+        with ExitStack() as stack:
+            for name, val in dict(
+                attempted=set(), report=events.append, results=saved, stopped=set()
+            ).items():
+                stack.enter_context(patch.object(collect, name, val, create=True))
+            start = spider.landing(root, seed, 0)
+            (careers,) = list(respond(start, '<a href="/careers">Employment</a>'))
+            titles = ["Python Backend Developer", "Business Analyst"]
+            pages = list(
+                respond(
+                    careers, "".join(f'<a href="/jobs/{i}">{t}</a>' for i, t in enumerate(titles))
+                )
+            )
+            self.assertEqual(len(pages), 2)
+            for req, title in zip(pages, titles):
+                obj = {
+                    "@context": "https://schema.org",
+                    "@type": "JobPosting",
+                    "title": title,
+                    "url": req.url,
+                    "datePosted": today.isoformat(),
+                    "validThrough": (today + timedelta(days=10)).isoformat(),
+                    "hiringOrganization": {"@type": "Organization", "name": "Demo Regional"},
+                    "jobLocation": {
+                        "@type": "Place",
+                        "address": {
+                            "@type": "PostalAddress",
+                            "addressLocality": "Raleigh",
+                            "addressRegion": "NC",
+                            "addressCountry": "US",
+                        },
+                    },
+                    "description": (
+                        "Job responsibilities include Python backend development and REST APIs using Django and SQL. Gather business requirements, test user stories and coordinate acceptance testing with stakeholders. "
+                        * 11
+                    ).strip(),
+                }
+                respond(req, '<script type="application/ld+json">' + json.dumps(obj) + "</script>")
+            self.assertEqual({e["title"] for _, e in outputs}, set(titles), events)
+            self.assertEqual(len({person for person, _ in outputs}), 2)
+            for _, obj in outputs:
+                self.assertEqual(obj["scope"], "North Carolina")
+                self.assertIn("Raleigh", obj["location"])
+                self.assertEqual(obj["employer_discovery"]["city"], "Durham")
+                self.assertEqual(obj["employer_discovery"]["directory"], "local/nc-export")
+                self.assertGreater(len(obj["full_description"]), 1100)
+            outputs.clear()
+            obj = {
+                "@type": "JobPosting",
+                "title": titles[0],
+                "hiringOrganization": {"name": "Demo Regional"},
+                "datePosted": today.isoformat(),
+                "description": "Build REST APIs using Python and Django. " * 40,
+            }
+            respond(pages[0], '<script type="application/ld+json">' + json.dumps(obj) + "</script>")
+            self.assertFalse(outputs)
+
     def test_public_urls_only(self):
         for url in (
             "https://127.0.0.1",
