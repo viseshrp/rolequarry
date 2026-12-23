@@ -210,7 +210,9 @@ class Policy:
             parser.crawl_delay(agent) or 0,
             rate.seconds / rate.requests if rate and rate.requests else 0,
         )
-        if delay > 30:
+        # The RTP sitemap and profiles share one dedicated slot. Allow its
+        # full minute of spacing without changing the policy for shared hosts.
+        if delay > (60 if host == "www.rtp.org" else 30):
             # A single slow host must not occupy a shared slot for minutes.
             self.closed.add(("host", host))
             self.report(dict(p="backoff", status="robots delay deferred", host=host))

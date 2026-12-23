@@ -38,6 +38,8 @@ Stop the demo with Ctrl+C. For a persistent archive, follow [Import your own dat
 
 An active result means the latest saved description meets the date and link checks. A company can close a posting before the published deadline. Confirm availability, location and attendance requirements with the employer.
 
+[Local employer directories](docs/directories.md) add chambers, state registrations, industrial and research parks, colleges, hospitals and municipal websites to the daily crawl. The same employer can supply postings for either profile.
+
 ## Run the services
 
 The optional [Dossier integration](docs/dossier.md) saves a selected job as an unsent draft in the signed-in account. Reopen the job to see the current status or continue writing documents in Dossier.

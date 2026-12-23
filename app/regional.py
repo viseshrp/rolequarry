@@ -28,7 +28,7 @@ STATE = re.compile(
 )
 USA = re.compile(r"\b(?:united states|USA|US)\b", re.I)
 CAREERS = re.compile(
-    r"\b(?:job[s]?|career[s]?|opportunit(?:y|ies)|vacancies|positions|openings|join (?:our|us)|work (?:with|for) us|we.re hiring|next page)\b",
+    r"\b(?:job[s]?|career[s]?|opportunit(?:y|ies)|vacancies|positions|openings|employment|join (?:our|us)|work (?:with|for) us|we.re hiring|next page)\b",
     re.I,
 )
 ROLE = re.compile(
@@ -43,6 +43,8 @@ ATS = {
     "boards.eu.greenhouse.io": "greenhouse",
 }
 PORTALS = (
+    "governmentjobs.com",
+    "peopleadmin.com",
     "myworkdayjobs.com",
     "bamboohr.com",
     "applytojob.com",
@@ -215,12 +217,17 @@ def safe_link(base, href):
         root = urlsplit(base).hostname.removeprefix("www.")
         if not (h == root or h.endswith("." + root) or belongs(h, PORTALS)):
             return
-        if h.startswith("www.") and h[4:] in PORTALS:
+        if belongs(h, ("governmentjobs.com",)):
+            if h not in ("www.governmentjobs.com", "governmentjobs.com") or not re.fullmatch(
+                r"/careers/[\w-]+(?:/jobs/\d+(?:/[\w%-]+)?)?/?", u.path, re.I
+            ):
+                return
+        elif h.startswith("www.") and h[4:] in PORTALS:
             return
         if (
             belongs(h, PORTALS)
             and not u.path.strip("/")
-            and not h.endswith((".breezy.hr", ".recruitee.com"))
+            and not h.endswith((".breezy.hr", ".recruitee.com", ".peopleadmin.com"))
         ):
             return
         return u._replace(fragment="").geturl()
@@ -265,7 +272,7 @@ def follow(base, links):
         ):
             yield "page", url
         elif re.search(
-            r"/(?:careers?|jobs?|openings|positions|join-us|work-with-us|opportunities)/?$",
+            r"/(?:careers?|jobs?(?:\.aspx)?|employment|openings|positions|join-us|work-with-us|opportunities)/?$",
             urlsplit(url).path,
             re.I,
         ) or re.search(r"[?&](?:page|offset)=\d+", url):

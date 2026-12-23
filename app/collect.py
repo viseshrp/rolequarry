@@ -23,6 +23,7 @@ import crawl_guard
 import pacing
 import product
 import regional
+import local_directories
 import routes
 from discovery import public, stamp
 from role_scope import active
@@ -293,6 +294,12 @@ class PublicSearch(Spider):
                 report(dict(p="directory/" + name, url=url, status="ok", locations=n))
             except Exception as e:
                 report(dict(p="directory/" + name, url=url, status=type(e).__name__))
+        if not local_trial:
+            try:
+                await local_directories.refresh(directory, self.crawler.engine, report)
+            except Exception as exc:
+                # Directory outages must not prevent the regular employer and job feeds.
+                report(dict(p="directory/local", status=type(exc).__name__))
         plan = directory.plan()
         local = sum(int(s["nc"]) for _, s in plan)
         report(
