@@ -283,7 +283,7 @@ class PublicSearch(Spider):
         runlog.heartbeat(self)
         # A stalled engine can otherwise strand the final block of <200 captures.
         if results.db.in_transaction:
-            results.db.commit()
+            results.checkpoint()
         self.checkpoint = asyncio.get_running_loop().call_later(30, self.begin_checkpoints)
         if "log" in globals():
             size = log.tell()
@@ -299,7 +299,7 @@ class PublicSearch(Spider):
     def end_checkpoints(self):
         if hasattr(self, "checkpoint"):
             self.checkpoint.cancel()
-        results.db.commit()
+        results.checkpoint(final=True)
 
     def wait_for_browser(self):
         if self.browser.tasks:
@@ -938,7 +938,7 @@ if __name__ == "__main__":
         proc.start()
     finally:
         batches.atomic(active_marker, b"closed")
-        results.db.commit()
+        results.checkpoint(final=True)
     reason = crawler.stats.get_value("finish_reason") if crawler.stats else None
     runlog.event("run", "spider closed", reason=reason or "unknown")
     if reason != "finished" and not (folder / (day + ".partial-run")).exists():

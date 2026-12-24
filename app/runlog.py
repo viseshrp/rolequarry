@@ -489,12 +489,12 @@ class Observe:
 
 
 @guarded
-def spider_error(failure, response, spider):
+def spider_error(failure, response, spider, **signal_kwargs):
     event("exception", "spider callback", url=getattr(response, "url", None), exc=failure.value)
 
 
 @guarded
-def dropped(request, spider):
+def dropped(request, spider, **signal_kwargs):
     event("request", "scheduler dropped", url=request.url, source=source_of(request))
 
 

@@ -87,8 +87,27 @@ class Results:
         )
         self.count += 1
         if self.count % 200 == 0 or time.monotonic() - self.last_commit >= 30:
+            self.checkpoint()
+
+    def checkpoint(self, *, final=False):
+        """A busy COMMIT leaves SQLite's pending rows intact. Do not replay the callback."""
+        try:
             self.db.commit()
-            self.last_commit = time.monotonic()
+        except sqlite3.OperationalError as exc:
+            if (
+                getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY
+                or not self.db.in_transaction
+            ):
+                raise
+            runlog.event("watchdog", "queue commit busy", exc=exc, decision="retry commit")
+            if not final:
+                # Retry on the next checkpoint or after five seconds of new results.
+                self.last_commit = time.monotonic() - 25
+                return
+            # Do not package or acknowledge the crawl until the last writer succeeds.
+            self.db.execute("PRAGMA busy_timeout=60000")
+            self.db.commit()
+        self.last_commit = time.monotonic()
 
     def finish(self, person, summary):
         day = self.day

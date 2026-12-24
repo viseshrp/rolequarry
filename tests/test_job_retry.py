@@ -23,6 +23,67 @@ finally:
 
 
 class Retry(unittest.TestCase):
+    def test_busy_commit_preserves_capture_and_retries_only_the_commit(self):
+        import sqlite3
+
+        def unavailable():
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with TemporaryDirectory() as tmp:
+            q = batches.Results(Path(tmp), "2026-12-23")
+            reader = sqlite3.connect(Path(tmp) / "queue.sqlite3")
+            try:
+                reader.execute("BEGIN")
+                reader.execute("SELECT count(*) FROM queue").fetchone()
+                q.db.execute("PRAGMA busy_timeout=1")
+                q.count = 199
+                row = dict(
+                    posting_url="https://example.org/job/12",
+                    verification="Employer",
+                    scope="North Carolina",
+                )
+                with patch.object(batches.runlog, "event") as log:
+                    q.put("example", row.copy())
+                    self.assertTrue(q.db.in_transaction)
+                    self.assertEqual(log.call_args.args, ("watchdog", "queue commit busy"))
+                reader.rollback()
+                q.checkpoint(final=True)
+                self.assertFalse(q.db.in_transaction)
+                self.assertEqual(reader.execute("SELECT count(*) FROM queue").fetchone()[0], 1)
+                self.assertEqual(q.count, 200)
+                with self.assertRaises(sqlite3.OperationalError):
+                    batches.Results.checkpoint(
+                        SimpleNamespace(db=SimpleNamespace(commit=unavailable))
+                    )
+            finally:
+                reader.close()
+                q.db.close()
+
+    @unittest.skipUnless(find_spec("scrapy"), "requires Scrapy")
+    def test_real_signal_dispatch_preserves_errors(self):
+        from scrapy import signals
+        from scrapy.signalmanager import SignalManager
+        from twisted.python.failure import Failure
+
+        log = batches.runlog
+        manager = SignalManager(sender=object())
+        manager.connect(log.spider_error, signal=signals.spider_error, weak=False)
+        manager.connect(log.dropped, signal=signals.request_dropped, weak=False)
+        req = SimpleNamespace(url="https://example.org/job/12", meta={}, cb_kwargs={})
+        with patch.object(log, "event") as event, patch.object(log, "warn") as warn:
+            manager.send_catch_log(
+                signal=signals.spider_error,
+                failure=Failure(ValueError("invalid")),
+                response=req,
+                spider=None,
+            )
+            manager.send_catch_log(signal=signals.request_dropped, request=req, spider=None)
+            self.assertEqual(
+                [call.args[1] for call in event.call_args_list],
+                ["spider callback", "scheduler dropped"],
+            )
+            warn.assert_not_called()
+
     def test_schedule_waits_without_claiming_the_day(self):
         with (
             TemporaryDirectory() as tmp,
