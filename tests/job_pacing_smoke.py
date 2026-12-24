@@ -106,7 +106,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 "ROBOTSTXT_OBEY": True,
                 "RETRY_ENABLED": False,
                 "REDIRECT_ENABLED": False,
-                "DOWNLOADER_MIDDLEWARES": {runlog.Observe: 40, collect.PublicOnly: 50},
+                "DOWNLOADER_MIDDLEWARES": {
+                    **collect.robots_guard.MIDDLEWARE,
+                    runlog.Observe: 40,
+                    collect.PublicOnly: 50,
+                },
                 "DOWNLOADER": "paced_http.SharedSlots",
                 "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
                 "SCHEDULER_PRIORITY_QUEUE": "scrapy.pqueues.DownloaderAwarePriorityQueue",
@@ -117,8 +121,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 "TELNETCONSOLE_ENABLED": False,
             }
         )
-        process.crawl(Probe)
+        crawler = process.create_crawler(Probe)
+        process.crawl(crawler)
         process.start()
+        assert crawler.stats.get_value("finish_reason") == "finished"
     requests = [(h, path) for h, path, _ in sent if path != "/robots.txt"]
     assert len([h for h, path in requests if h.endswith(".myworkdayjobs.com")]) == 1, sent
     assert len([h for h, path in requests if h == "denied.example.org"]) == 1, sent

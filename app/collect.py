@@ -21,6 +21,7 @@ import crawl
 import details
 import discovery
 import crawl_guard
+import robots_guard
 import pacing
 import product
 import research_screen
@@ -909,7 +910,11 @@ if __name__ == "__main__":
             "ROBOTSTXT_OBEY": True,
             "RETRY_ENABLED": False,
             "REDIRECT_ENABLED": False,
-            "DOWNLOADER_MIDDLEWARES": {runlog.Observe: 40, PublicOnly: 50},
+            "DOWNLOADER_MIDDLEWARES": {
+                **robots_guard.MIDDLEWARE,
+                runlog.Observe: 40,
+                PublicOnly: 50,
+            },
             "DOWNLOADER": "paced_http.SharedSlots",
             "DOWNLOAD_HANDLERS": {"https": "paced_http.PacedHTTPS"},
             "METAREFRESH_ENABLED": False,
@@ -934,6 +939,12 @@ if __name__ == "__main__":
     finally:
         batches.atomic(active_marker, b"closed")
         results.db.commit()
+    reason = crawler.stats.get_value("finish_reason") if crawler.stats else None
+    runlog.event("run", "spider closed", reason=reason or "unknown")
+    if reason != "finished" and not (folder / (day + ".partial-run")).exists():
+        batches.atomic(
+            folder / (day + ".partial-run"), packed(dict(reason="abnormal spider close")).encode()
+        )
     if (folder / (day + ".partial-run")).exists():
         report(dict(p="watchdog", status="partial shutdown"))
     if directory:
