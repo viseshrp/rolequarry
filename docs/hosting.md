@@ -92,6 +92,8 @@ The rerun writes under `/data/reruns/YYYY-MM-DD-100000/` inside the worker. It r
 
 Check the spider close reason, the per-profile ready counts, receipt digests and the `verified` file. Compare receiver and archive journals independently. An earlier partial marker belongs to the original run and stays in place. Preserve the whole outbox, including the rerun directories, because the next scheduled queue can reference their receipts. Never reuse an existing rerun directory. Inspect partial or failed deliveries before deciding how to resume.
 
+The search status and receipt endpoints return the latest committed records while a journal import runs in the background. During a large transfer, check for the expected batch IDs and hashes after the state returns to `Current`. A status request can start a refresh, so its first result may predate the import.
+
 ## 4. Optional local copy
 
 On the same machine, use a separate directory for a second searchable copy of the journals.

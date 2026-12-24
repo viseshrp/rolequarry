@@ -45,6 +45,7 @@ def refresh(force=False):
     with lock:
         if not force and time.monotonic() - last < 60:
             return
+        state = "Syncing"
         try:
             amount = idx.refresh(store, private)
             state = "Current"
@@ -55,6 +56,23 @@ def refresh(force=False):
             state = "Upstream unavailable"
             last = time.monotonic()
             print("Journal check failed", type(error).__name__)
+
+
+# A relay request must not wait for a multi-batch import. The receipt watcher
+# still runs synchronously so it cannot drop an event while a refresh is busy.
+dispatch = threading.Lock()
+background = None
+
+
+def request_refresh():
+    global background
+    with dispatch:
+        if local or lock.locked() or time.monotonic() - last < 60:
+            return
+        if background is not None and background.is_alive():
+            return
+        background = threading.Thread(target=refresh, name="journal-check", daemon=True)
+        background.start()
 
 
 def watch():
@@ -192,7 +210,7 @@ def feeds(db, q, single=False):
 
 def api(route, q):
     if route == "/api/status":
-        refresh()
+        request_refresh()
     with closing(connect()) as db:
         if route == "/api/status":
             return info(db)
@@ -201,7 +219,7 @@ def api(route, q):
         if route == "/api/detail":
             return feeds(db, q, True) if "file" in q else detail(db, int(q["id"]))
         if route == "/api/receipts":
-            refresh()
+            request_refresh()
             return dict(
                 runs=[
                     tuple(r)

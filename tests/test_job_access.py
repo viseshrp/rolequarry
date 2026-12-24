@@ -56,6 +56,53 @@ class JobAccessTests(unittest.IsolatedAsyncioTestCase):
             self.hub = runpy.run_path(str(APP / "hub.py"))["app"]
             self.lake = runpy.run_path(str(APP / "lake_web.py"))["application"]()
 
+    def test_status_and_receipts_do_not_wait_for_import(self):
+        import sqlite3
+        import threading
+
+        with (
+            patch.object(sys, "path", [str(APP)] + sys.path),
+            patch.dict(
+                sys.modules,
+                {"datasette.app": MagicMock(), "duckdb": MagicMock(), "uvicorn": MagicMock()},
+            ),
+        ):
+            api = runpy.run_path(str(APP / "lake_web.py"))["api"]
+        scope = api.__globals__
+        started, release = threading.Event(), threading.Event()
+
+        def slow(*args):
+            started.set()
+            release.wait(5)
+            return 0
+
+        def connect():
+            db = sqlite3.connect(":memory:")
+            db.execute("CREATE TABLE runs(person,run,sha)")
+            db.execute("INSERT INTO runs VALUES('sample','old','committed')")
+            return db
+
+        scope["connect"] = connect
+        scope["info"] = lambda db: scope["state"]
+        scope["last"] = -1000
+        with patch.object(scope["idx"], "refresh", side_effect=slow) as load:
+            try:
+                api("/api/status", {})
+                self.assertTrue(started.wait(2))
+                self.assertEqual(api("/api/status", {}), "Syncing")
+                data = api("/api/receipts", {})
+                self.assertEqual(data["state"], "Syncing")
+                self.assertEqual(data["runs"], [("sample", "old", "committed")])
+                self.assertEqual(load.call_count, 1)
+            finally:
+                release.set()
+                if scope.get("background"):
+                    scope["background"].join(2)
+            self.assertEqual(api("/api/status", {}), "Current")
+            self.assertEqual(load.call_count, 1)
+            scope["refresh"](True)
+            self.assertEqual(load.call_count, 2)
+
     async def test_lan_viewers(self):
         for app in (self.hub, self.lake):
             for path in ("/", "/data/"):
