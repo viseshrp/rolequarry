@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import crawl_guard
 import research_screen
+import retry_run
 from storage import packed, request
 
 tz = ZoneInfo("America/New_York")
@@ -124,7 +125,15 @@ def progress(day, phase):
 
 
 def cycle():
-    day = due(datetime.now(tz))
+    try:
+        with retry_run.exclusive(folder):
+            process_day(due(datetime.now(tz)))
+    except retry_run.CollectionBusy:
+        # No attempt marker until we actually own this collection.
+        print("Another collection owns the queue. Will recheck on the next tick.", flush=True)
+
+
+def process_day(day):
     runlog.scheduled(folder, day)
     attempt = folder / (day + ".expanded.attempt")
     if not attempt.exists():
@@ -164,7 +173,7 @@ def healthy():
     attempt = folder / (day + ".expanded.attempt")
     ready = folder / (day + ".ready")
     if not attempt.exists():
-        return False
+        return retry_run.in_progress(folder)
     if not ready.exists():
         return time.time() - attempt.stat().st_mtime < 18 * 3600 and any(
             b"collect.py" in f.read_bytes()

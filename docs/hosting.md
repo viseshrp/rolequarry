@@ -78,6 +78,20 @@ The crawler owns request pacing. The same rules apply to both profiles. Scrapy u
 
 Use the worker dependencies to run the backoff tests, which include an offline Scrapy transport simulation. Never launch a second full collection against a live queue.
 
+### Repeating a delivered day
+
+A browser render can time out while it owns a shared robots lookup. In that case the worker wakes pending requests and stops work for that host. A follower waiting five minutes for a robots result also stops without fetching the target page. Check the watchdog events for `robots owner cancelled` and `robots wait expired`. An abnormal spider exit leaves a partial marker even when the process exits successfully.
+
+For an explicitly requested one-time repeat, confirm the first run is delivered and both receivers have the chosen sequence range free. With the renderer running, substitute the original Eastern run date and an unused multiple of 100,000 from 100,000 through 800,000. This example assigns sequences 100001 through 199999.
+
+```sh
+docker compose --env-file var/compose.env --profile crawl run --no-deps --rm -T crawler python -B -u retry_run.py YYYY-MM-DD 100000
+```
+
+The rerun writes under `/data/reruns/YYYY-MM-DD-100000/` inside the worker. It reads the catalog, employer history, cache and rate-limit database from the ordinary outbox. It uses separate job record IDs, queue, diagnostic files, reports and receipts. The normal scheduler rechecks its lease on its next tick if another collection is active. This command creates no recurring job.
+
+Check the spider close reason, the per-profile ready counts, receipt digests and the `verified` file. Compare receiver and archive journals independently. An earlier partial marker belongs to the original run and stays in place. Preserve the whole outbox, including the rerun directories, because the next scheduled queue can reference their receipts. Never reuse an existing rerun directory. Inspect partial or failed deliveries before deciding how to resume.
+
 ## 4. Optional local copy
 
 On the same machine, use a separate directory for a second searchable copy of the journals.

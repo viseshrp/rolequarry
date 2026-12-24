@@ -9,6 +9,7 @@ import sqlite3
 
 import time
 import product
+import retry_run
 from daily_research import Daily
 from storage import key, packed
 
@@ -24,6 +25,7 @@ class Results:
         self.pm_only = pm_only
         self.folder = folder
         self.day = day
+        self.base = retry_run.offset(folder)
         self.db = sqlite3.connect(folder / "queue.sqlite3")
         self.db.executescript("""
             PRAGMA cache_size=-10000;
@@ -52,6 +54,7 @@ class Results:
             raise ValueError("wrong queue day")
         result = cls.__new__(cls)
         result.folder, result.day = folder, day
+        result.base = retry_run.offset(folder)
         result.db = sqlite3.connect(
             (folder / "queue.sqlite3").resolve().as_uri() + "?mode=rw", uri=True
         )
@@ -64,7 +67,8 @@ class Results:
         if pm:
             row["product_review"] = pm
         k = key(row["posting_url"])
-        row["record"] = "E-" + self.day.replace("-", "") + "-" + k[:20]
+        prefix = f"R{self.base}-" if self.base else "E-"
+        row["record"] = prefix + self.day.replace("-", "") + "-" + k[:20]
         rank = 2 if row["verification"] == "Employer" else 1
         nc = int(row["scope"] == "North Carolina")
         cursor = self.db.execute(
@@ -102,7 +106,9 @@ class Results:
             nonlocal seq
             jobs = [e[0] for e in entries if e[0] is not None]
             refs = [e[1] for e in entries if e[1] is not None]
-            run = day + "." + f"{seq + 1:06d}"
+            if self.base and seq >= 99999:
+                raise ValueError("Retry range exhausted")
+            run = f"{day}.{self.base + seq + 1:06d}"
             body = packed(
                 dict(
                     day=day,
@@ -123,7 +129,7 @@ class Results:
                 write(entries[mid:])
                 return
             seq += 1
-            dest = self.folder / (day + "-" + person + f".{seq:06d}.gz")
+            dest = self.folder / f"{day}-{person}.{self.base + seq:06d}.gz"
             if dest.exists():
                 raise FileExistsError(dest)
             atomic(dest, data)
