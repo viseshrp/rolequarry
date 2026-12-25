@@ -716,10 +716,7 @@ level = rx(
     r"vp|svp|avp|evp|vice president|principal|group product manager|director|head|chief|executive director|staff|fellow|partner product lead|general manager|leadership program"
 )
 senior = rx(r"sr|senior|lead|iii|iv|manager of|expert|strategic lead")
-closed = re.compile(
-    r"\b(?:no longer accepting applications|this (?:job|position|role|posting|opening) (?:has (?:expired|been (?:closed|filled))|is (?:now )?(?:closed|no longer (?:available|open)))|position has been filled|applications (?:have )?closed)\b",
-    re.I,
-)
+closed = product.CLOSED
 specific = patterns(
     [
         ("Clearance or public trust", "ts/sci|public trust|(?:active|security|secret) clearance"),
@@ -821,11 +818,14 @@ def mentions(text):
     return found
 
 
-def analyze(person, title, text, category, engineering):
+def analyze(person, title, text, category, engineering, geography=None):
     """Keep rule matches separate from human judgment. Offsets refer to the original text."""
     title = title or ""
     scope = role_scope.included(person, title, text, category)
     family = classify(dict(title=title, description=text, category=category))
+    review = None if engineering else product.assess(title, text, geography)
+    if review and review.get("track_evidence") and family != "Scrum & Agile":
+        family = next(iter(review["track_evidence"]))
     client = names.get(assign(title))
     if engineering:
         family = "Software development" if scope else ""
@@ -850,5 +850,5 @@ def analyze(person, title, text, category, engineering):
         ],
         excerpts=excerpts(title, text),
         checks=flags,
-        product_signals=product.assess(title, text) if not engineering else None,
+        product_signals=review,
     )

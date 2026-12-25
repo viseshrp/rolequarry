@@ -5,17 +5,15 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlencode
 
+import product
+
 ROLES = {
     "Product · Product management": (
-        "Product Manager",
-        "Product Owner",
-        "Payments Product Manager",
-        "SaaS Product Manager",
-        "Growth Product Manager",
-        "Technical Product Manager",
-        "Product Operations",
-        "Product Analyst",
-        "Scrum Master",
+        *(
+            q
+            for q in product.QUERIES
+            if q not in ("implementation consultant", "customer enablement")
+        ),
         "Agile Delivery Lead",
     ),
     "Product · Business analysis": (

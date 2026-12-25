@@ -15,6 +15,16 @@ Each brief selects up to 12 new or updated records per region, starting with NC,
 
 A failed rule keeps its source record and logs an error type. A failed export logs an exception and leaves the delivery path available. Check the daily manifest against queue totals, read the run diagnostics for partial coverage, and verify reports with `python app/research.py verify PATH`. A report can cover a partial crawl. It proves what was captured, without promising that an employer is still hiring.
 
+### Product specialties
+
+The worker searches for product operations and delivery, strategy and competitive intelligence, growth and experimentation, payments and fintech, marketing and positioning, enablement and adoption, digital experience and customer journeys, implementation and integration, pricing and monetization, and product business analysis and UAT. Marketing feeds from Remotive and YubHub supplement employer and keyword searches.
+
+Edit `TRACKS` in `app/product.py` to change search phrases, title variants and the duties that qualify each specialty. The worker checks the description for digital product context and relevant work. For example, a pricing analyst comparing SaaS subscription tiers qualifies for review. A freight pricing title alone does not. New specialty matches require North Carolina or US remote geography. Check NC hiring and attendance before applying.
+
+An existing client or analyst record can also appear in the product filter. The worker keeps the original category and stores the matching phrase in `product_review.track_evidence` for newly covered cases. Senior titles receive a level check. The daily brief has a presentation limit. Collection and search include all qualifying records.
+
+Run `python app/board_searches.py` to refresh the manual LinkedIn, Indeed and Glassdoor search links from the same phrases.
+
 ## Review jobs
 
 Use Python 3.12 and an [initialized archive](import.md). Install the reporting extras for clickable PDF briefs.

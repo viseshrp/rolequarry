@@ -60,7 +60,7 @@ def prepare(folder, day, channel, baseline):
             if key in seen or not job["raw_record"] or not job["source_request"]:
                 raise ValueError("missing evidence or duplicate")
             seen.add(key)
-            review = product.assess(job["title"], job["full_description"])
+            review = product.assess(job["title"], job["full_description"], job["scope"])
             if (
                 not review
                 or review != job["product_review"]

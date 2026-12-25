@@ -61,7 +61,11 @@ class Results:
         return result
 
     def put(self, person, row):
-        pm = product.assess(row["title"], row["full_description"]) if person == "product" else None
+        pm = (
+            product.assess(row["title"], row["full_description"], row["scope"])
+            if person == "product"
+            else None
+        )
         if self.pm_only and not pm:
             return
         if pm:

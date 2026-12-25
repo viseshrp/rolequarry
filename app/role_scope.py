@@ -134,10 +134,10 @@ class Archive:
                 self.pm.clear()
             previous = self.last
             cols = "id,title,description"
-            for key, title, body, category, pub, expiry in db.execute(
+            for key, title, body, category, pub, expiry, geography in db.execute(
                 "SELECT "
                 + cols
-                + ",category,published,expiry FROM snapshots WHERE id>? ORDER BY id",
+                + ",category,published,expiry,geography FROM snapshots WHERE id>? ORDER BY id",
                 (previous,),
             ):
                 if not active(pub, expiry, on, body) or not included(
@@ -145,7 +145,7 @@ class Archive:
                 ):
                     self.hidden.append(key)
                 elif self.person == "product":
-                    review = product.assess(title, body)
+                    review = product.assess(title, body, geography)
                     if review:
                         self.pm[key] = review["tier"]
                 self.last = key

@@ -113,9 +113,6 @@ def prepare(item, pm_only=True):
         r"\b(?:internship|intern|new grad|students?)\b", title, re.I
     ):
         return "excluded title", None
-    review = product.assess(title, body)
-    if pm_only and not review:
-        return "outside product screen", None
     location = item["location"]
     header = item["raw"].get("header", "")
     remote = bool(re.search(r"\bremote\b", location + " " + header, re.I))
@@ -152,6 +149,9 @@ def prepare(item, pm_only=True):
         scope = "US remote"
     else:
         return "verify geography", None
+    review = product.assess(title, body, scope)
+    if pm_only and not review:
+        return "outside product screen", None
     checked = item["checked_utc"]
     pub = date_label(item.get("published"), checked)
     supplied = absolute(item.get("expiry"))

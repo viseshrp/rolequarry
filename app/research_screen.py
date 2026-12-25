@@ -16,7 +16,9 @@ TITLE = (
     r"enablement|adoption|engagement|consult\w*|delivery (?:manager|lead|director)|uat|scrum\w*|agile|"
     r"release train|kanban|feature owner|backlog owner|platform owner|journey owner|solution owner|"
     r"growth|digital|payments?|treasury fulfillment|project manager|program manager|"
-    r"monetization|experimentation|pricing strategy|go.to.market|ux research\w*)\b"
+    r"monetization|experimentation|pricing strategy|go.to.market|ux research\w*|"
+    + "|".join(title.replace(" ", r"[\W_]+") for _, _, title, _ in product.TRACKS)
+    + r")\b"
 )
 ROLE = re.compile(TITLE)
 QUERIES = (
@@ -87,7 +89,7 @@ def candidate(title):
     return ROLE.search(re.sub(r"[_/-]+", " ", title or ""))
 
 
-def additional(title, body):
+def additional(title, body, scope=None):
     """Extend the business track only after the existing screens have had first choice."""
     if (
         not candidate(title)
@@ -112,8 +114,10 @@ def additional(title, body):
         and not rules.hard.search(title)
     ):
         return "Client roles"
-    # Keep the primary PM screen's duty, exclusion and domain requirements intact.
+    # A generic product mention cannot bypass the specialty's duty and domain test.
     if product.candidate(title):
+        if product.assess(title, body, scope):
+            return product.CATEGORY
         return
     family = rules.classify(dict(title=title, description=body, category=""))
     if not family or family == "Product management" or rules.phys.search(title):

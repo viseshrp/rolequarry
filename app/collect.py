@@ -45,7 +45,14 @@ clearcompany recruiterbox cornerstone taleo_enterprise meta peopleadmin apple
 darwinbox tesla keka getonbrd join_com pageup google talentsoft applitrack
 """.split()
 )
-RSS = ("product", "software-development", "customer-service", "project-management", "data")
+RSS = (
+    "product",
+    "software-development",
+    "customer-service",
+    "project-management",
+    "data",
+    "marketing",
+)
 budget = routes.TransientBudget()
 alternate = defaultdict(Counter)
 
@@ -172,7 +179,7 @@ def lead(item):
                 row["scope"] != "Other US locations"
                 or p in ("workday", "builtin", "ycombinator")
                 or p in ALTERNATES
-                or product.candidate(title)
+                or product.candidate(title, row["scope"])
                 or row["category"] == product.CATEGORY
             ):
                 results.put(name, row)
@@ -573,6 +580,7 @@ class PublicSearch(Spider):
                     "consulting",
                     "operations",
                     "product-management",
+                    "marketing",
                     "customer-service",
                     "sales",
                     "it",

@@ -202,7 +202,9 @@ def read(route, q):
                 ).encode()
             result = dict(row)
             if person == "product":
-                result["product_review"] = product.assess(row["title"], row["description"])
+                result["product_review"] = product.assess(
+                    row["title"], row["description"], row["geography"]
+                )
             return result
         return None
 

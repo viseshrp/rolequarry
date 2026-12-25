@@ -97,7 +97,12 @@ def extract(db, profile, options):
         if mode == "active" and (not public_url(row["url"]) or rules.closed.search(text)):
             continue
         analysis = rules.analyze(
-            profile, row["title"], text, row["category"], profile == lake.PEOPLE[0]
+            profile,
+            row["title"],
+            text,
+            row["category"],
+            profile == lake.PEOPLE[0],
+            row["geography"],
         )
         if mode == "active" and not analysis["in_scope"]:
             continue

@@ -86,7 +86,7 @@ PAY = re.compile(
 def analyze(args):
     person, title, text, category, url, scope, verification = args
     dev = person == lake_index.PEOPLE[0]
-    a = rules.analyze(person, title, text, category, dev)
+    a = rules.analyze(person, title, text, category, dev, scope)
     a["description_sha256"] = sha256(text.encode()).hexdigest()
     a["platform_id"] = platform_id(url)
     a["closed"] = bool(rules.closed.search(text))

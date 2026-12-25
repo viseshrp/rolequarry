@@ -230,7 +230,7 @@ def eligible(title, desc, scope):
             assigned = True
         yield person, role
     if not assigned and not skip.search(title) and not EXCLUDED.search(title):
-        if product.assess(title, desc):
+        if product.assess(title, desc, scope):
             yield "product", product.CATEGORY
-        elif family := research_screen.additional(title, desc):
+        elif family := research_screen.additional(title, desc, scope):
             yield "product", family
