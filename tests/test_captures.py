@@ -7,6 +7,7 @@ import json
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -706,6 +707,207 @@ class CaptureBackendTests(unittest.TestCase):
         self.assertTrue((out / "index.html").is_file())
 
 
+    def test_v010_retry_identity_and_relative_dates(self):
+        # Recorded from v0.1.0 with the unchanged synthetic engineering fixture.
+        old_content = "173fe144e383920432804ebbaec7c7634c892f3a0be529b184a5592e01c56e3e"
+        old_request = "dffb1fec33aac7fabaf101c515e55f4e0ec856794ea93e2f2aad255ad0addec1"
+        for basis in ("structured", "relative_observed"):
+            cap = make_capture(job={"date_posted_basis": basis})
+            normalized = capture_store._validate_and_normalize_payload(cap, cap["request_id"], fixed_clock)
+            self.assertEqual(normalized["content_sha"], old_content)
+            self.assertEqual(normalized["payload_sha"], old_request)
+
+        def save(data):
+            return capture_store.ingest_capture(
+                self.db_path, data, idempotency_key=data["request_id"], store_dir=self.store,
+                run_assessments="sync", clock=fixed_clock,
+            )
+
+        cap = make_capture(job={"date_posted_basis": "relative_observed"})
+        original = save(cap)
+        self.assertEqual(save(cap)["posting_id"], original["posting_id"])
+        cap["request_id"] = "relative-drift-002"
+        cap["job"]["date_posted"] = "2026-12-21"
+        self.assertEqual(save(cap)["result"], "already_saved")
+        cap["request_id"] = "explicit-change-003"
+        cap["job"]["date_posted_basis"] = "explicit_text"
+        self.assertEqual(save(cap)["version"], 2)
+        cap["request_id"] = "explicit-to-relative-004"
+        cap["job"].update(date_posted_basis="relative_observed", date_posted="2026-12-20")
+        self.assertEqual(save(cap)["version"], 3)
+
+    def test_shared_board_and_frame_parents_do_not_merge_unrelated_postings(self):
+        board = "https://www.glassdoor.com/Job/example-software-jobs.htm"
+        parent = "https://employer.example.org/teams/open-roles"
+        saved = set()
+        for number in ("111000111", "222000222"):
+            for embedded in (False, True):
+                source = "greenhouse" if embedded else "glassdoor"
+                detail = ("https://job-boards.greenhouse.io/sample/jobs/" if embedded else
+                          "https://www.glassdoor.com/job-listing/example.htm?jl=") + number
+                rid = f"{source}-direct-{number}"
+                data = make_capture(
+                    request_id=rid,
+                    source=dict(site=source, tenant="sample" if embedded else "", job_id=number,
+                                requisition_id="" if embedded else "R-100",
+                                canonical_url=detail, original_url=detail if embedded else board,
+                                alternate_urls=[parent] if embedded else [], apply_url=""),
+                    extraction=dict(parent_url=parent + "?utm_source=tracking", frame_url=detail) if embedded else {},
+                )
+                receipt = capture_store.ingest_capture(self.db_path, data, idempotency_key=rid,
+                                                       run_assessments="sync", clock=fixed_clock)
+                self.assertNotIn(receipt["posting_id"], saved)
+                saved.add(receipt["posting_id"])
+        with closing(lake_index.database(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM capture_assessments").fetchone()[0], 8)
+            for pid in saved:
+                record = capture_store.get_capture_detail(db, pid)["record"]
+                if record["source"] == "greenhouse":
+                    self.assertEqual(record["extraction"]["parent_url"], parent)
+                    self.assertEqual(record["extraction"]["frame_url"], record["posting_url"])
+                    self.assertIn(parent, record["links"])
+                else:
+                    self.assertEqual(record["original_url"], board)
+
+    def test_profile_location_aliases_preserve_explicit_false_and_canonical_overrides(self):
+        prefs = {"locations": ["Charlotte, NC"], "remote_ok": False}
+        data = {"profiles": [{"id": "developer", "track": "engineering", "preferences": prefs}]}
+
+        def read_profile():
+            (self.private / "profiles.json").write_text(json.dumps(data), encoding="utf-8")
+            return capture_assess.load_profiles(self.private)[0]
+
+        loaded = read_profile()
+        self.assertEqual(loaded["preference_warnings"], [])
+        self.assertEqual(loaded["preferences"]["preferred_regions"], ["Charlotte, NC"])
+        self.assertFalse(loaded["preferences"]["us_remote_ok"])
+        prefs.update(preferred_regions=["Durham, NC"], us_remote_ok=True)
+        overridden = read_profile()
+        self.assertTrue(overridden["preferences"]["us_remote_ok"])
+        self.assertEqual(overridden["preferences"]["preferred_regions"], ["Durham, NC"])
+        data["profiles"][0]["enabled"] = False
+        self.assertEqual(capture_assess.evaluate_profile(read_profile(), {})["status"], "unavailable")
+
+    def test_structured_fields_and_relative_observations_round_trip(self):
+        body = "Build Python FastAPI microservices on the Payments Ledger Team.\n\nFinal sentinel: fix5-end-token-9901."
+        fields = dict(
+            title="Staff Python Platform Engineer", employer="Acme Cloud", hiring_organization="Acme Cloud",
+            staffing_agency="Beacon Technical Recruiting", department="Core Engineering", team="Payments Ledger Team",
+            seniority="Staff", employment_type="Contract-to-hire", contract_duration="12 months",
+            schedule="Monday to Friday, 9am–5pm ET", locations=["Raleigh, NC", "Durham, NC"], work_mode="Hybrid",
+            attendance_days="2 days per week in-office", time_zones="US Eastern (ET)",
+            geographic_restrictions="Must reside in North Carolina", relocation="Relocation assistance available",
+            travel="Travel up to 10%", salary_text="$155,000 to $185,000 per year",
+            salary_min=155000, salary_max=185000, currency="USD", pay_period="year",
+            bonus_text="15% annual performance bonus", equity_text="0.15% RSU equity grant over 4 years",
+            benefits_text="Medical, dental, vision, 401(k) with 5% match",
+            sponsorship_text="H-1B transfers considered.", authorization_text="Must be authorized to work in the United States.",
+            citizenship_text="No citizenship restriction.", clearance_text="", date_posted_raw="Posted yesterday",
+            date_posted_basis="relative_observed", date_posted_uncertain=False,
+        )
+        url = "https://jobs.example.org/openings/9901"
+        cap = make_capture(
+            request_id="fix5-full-0001",
+            source=dict(site="example-careers", tenant="acme", job_id="9901", requisition_id="REQ-9901",
+                        original_url=url, canonical_url=url, apply_url=url + "/apply"),
+            job=dict(fields, job_family="Software Engineering", date_posted="2026-12-24", full_text=body,
+                     sanitized_html="".join(f"<p>{p}</p>" for p in body.split("\n\n"))),
+        )
+
+        def save(data):
+            return capture_store.ingest_capture(self.db_path, data, idempotency_key=data["request_id"],
+                                                store_dir=self.store, run_assessments="sync", clock=fixed_clock)
+
+        first = save(cap)
+        self.assertEqual((first["result"], first["version"]), ("saved", 1))
+        cap["request_id"] = "fix5-full-0002"
+        cap["captured_at"] = "2026-12-26T19:30:00Z"
+        cap["job"].update(date_posted="2026-12-23", date_posted_raw="Posted 2 days ago")
+        second = save(cap)
+        self.assertEqual((second["result"], second["version"]), ("already_saved", 1))
+        with closing(lake_index.database(self.db_path)) as db:
+            detail = capture_store.get_capture_detail(db, first["posting_id"])
+            for key, expected in fields.items():
+                self.assertEqual(detail["record"][key], expected, key)
+            self.assertEqual(detail["record"]["category"], "Software Engineering")
+            self.assertEqual(detail["body"], body)
+            self.assertEqual(len(detail["capture_assessments"]), 2)
+            for term in ("Beacon", "Payments Ledger", "fix5-end-token-9901"):
+                hits = lake_search.search_jobs(db, {"mode": "history", "q": term}, 10)
+                self.assertEqual(len(hits), 1, term)
+        cap["request_id"] = "fix5-full-0003"
+        cap["job"]["contract_duration"] = "18 months"
+        self.assertEqual(save(cap)["version"], 2)
+
+    def test_differential_preferences_and_sponsorship_nuances(self):
+        job = dict(title="Senior Python Backend Engineer", employer="Example Works", locations=["Raleigh, NC"],
+                   work_mode="Hybrid", attendance_days="3 days per week in-office", salary_min=140000,
+                   salary_max=160000, currency="USD", pay_period="year", salary_text="$140,000 to $160,000 per year",
+                   sponsorship_text="H-1B transfers considered.",
+                   full_text="Build Python FastAPI APIs and PostgreSQL microservices in Raleigh, NC. "
+                             "Work 3 days per week in-office. Qualifications: 5+ years Python experience.")
+        profiles = [
+            dict(id="developer", label="Developer", track="engineering",
+                 preferences=dict(min_salary_usd=130000, max_onsite_days=3, hard_requirements=["sponsorship"],
+                                  sponsorship_policy="h1b_transfer_or_sponsorship", hard_disqualifiers=["door-to-door"],
+                                  unknown_key_example=123)),
+            dict(id="product", label="Product", track="product",
+                 preferences=dict(sponsorship_policy="not_required", target_role_families=["Implementation", "Customer Success"],
+                                  seniority_targets=["mid", "senior"])),
+            dict(id="disabled_profile", label="Disabled", track="product", missing_inputs=True),
+        ]
+
+        def evaluate(data=job):
+            (self.private / "profiles.json").write_text(json.dumps({"profiles": profiles}), encoding="utf-8")
+            return capture_assess.evaluate_all(data, private_dir=self.private)
+
+        soft = evaluate()
+        dev = soft["developer"]
+        self.assertEqual(dev["basis"], "automated (profile preferences)")
+        self.assertIn("Ignored unknown preference key: unknown_key_example", dev["preference_warnings"])
+        self.assertEqual(dev["fit_label"], "Strong fit")
+        self.assertEqual(soft["disabled_profile"]["status"], "unavailable")
+        self.assertEqual(soft["disabled_profile"]["fit_label"], "Unavailable")
+        prefs = profiles[0]["preferences"]
+        baseline = copy.deepcopy(prefs)
+        prefs.update(min_salary_usd=180000, max_onsite_days=1,
+                     hard_requirements=["sponsorship", "min_salary", "max_onsite_days"])
+        strict = evaluate()
+        self.assertEqual(soft["product"], strict["product"])
+        self.assertNotEqual(dev["profile_revision"], strict["developer"]["profile_revision"])
+        self.assertGreater(dev["score"], strict["developer"]["score"])
+        for phrase in ("180,000", "3 on-site days"):
+            self.assertTrue(any(phrase in c for c in strict["developer"]["constraints"]))
+        prefs.update(baseline)
+        refused = dict(job, sponsorship_text="Unable to provide visa sponsorship now or in the future.")
+        needs = evaluate(refused)["developer"]
+        self.assertEqual(needs["fit_label"], "Weak fit")
+        prefs["sponsorship_policy"] = "not_required"
+        self.assertGreater(evaluate(refused)["developer"]["score"], needs["score"])
+        prefs.update(baseline)
+        for phrase, category in (
+            ("H-1B transfers considered.", "h1b_transfer_explicit"),
+            ("Visa sponsorship is available for qualified candidates.", "sponsorship_affirmative"),
+            ("We cannot transfer H-1B visas for this role.", "transfer_refused"),
+            ("We do not sponsor new H-1B petitions, but H-1B transfers are accepted.", "h1b_transfer_explicit"),
+        ):
+            outcome = evaluate(dict(job, sponsorship_text=phrase))["developer"]
+            self.assertEqual(outcome["sponsorship"]["category"], category, phrase)
+            if category in ("h1b_transfer_explicit", "sponsorship_affirmative"):
+                self.assertEqual(outcome["score"], dev["score"])
+        prefs.update(require_remote_includes_nc=True, hard_requirements=["location"])
+        excluded = evaluate(dict(job, locations=["Remote (US)"], work_mode="Remote", attendance_days="",
+                                 geographic_restrictions="Remote (excluding North Carolina and New York)",
+                                 full_text="Build Python FastAPI APIs. Remote (excluding North Carolina and New York)."))["developer"]
+        self.assertFalse(excluded["location"]["remote_includes_nc"])
+        self.assertTrue(any("excludes North Carolina" in c for c in excluded["constraints"]))
+        pm = evaluate(dict(title="Senior Customer Implementation Manager", employer="SaaS Corp", locations=["Raleigh, NC"],
+                           work_mode="Hybrid", sponsorship_text="Unable to provide visa sponsorship.",
+                           full_text="Lead SaaS enterprise client onboarding, implementation, product adoption, "
+                                     "business requirements workshops, user stories, acceptance criteria, and UAT in Raleigh, NC."))["product"]
+        self.assertIn(pm["fit_label"], ("Good fit", "Strong fit"))
+        self.assertFalse(any("Sponsorship restriction" in c for c in pm["constraints"]))
+
 class CaptureHttpTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -731,6 +933,17 @@ class CaptureHttpTests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(p.stop)
 
         self.app = lake_web.application()
+        # The HTTP handler returns its receipt before assessment commits to SQLite.
+        # Let workers started here finish before deleting this fixture's store.
+        existing = set(threading.enumerate())
+
+        def wait_for_assessments():
+            for worker in threading.enumerate():
+                if worker not in existing and worker.name.startswith("assess-"):
+                    worker.join(timeout=10)
+                    self.assertFalse(worker.is_alive(), "Assessment worker did not finish")
+
+        self.addCleanup(wait_for_assessments)
 
     async def test_head_and_post_capture_http_contract_and_deep_link(self):
         # Unauthenticated HEAD -> 401

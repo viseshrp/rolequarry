@@ -263,7 +263,8 @@ def _provider_keys(source, canonical_url):
     elif site and (tenant or host) and job_id:
         scope = tenant or host
         keys.append((f"provider:{site}:{scope}:job:{job_id}", "provider_tenant_job_id"))
-    if site and (tenant or host) and req_id:
+    # Aggregators host many unrelated employers that can reuse the same requisition number.
+    if site and (tenant or host) and req_id and (site not in global_boards or tenant):
         scope = tenant or host
         keys.append((f"provider:{site}:{scope}:req:{req_id}", "provider_tenant_req_id"))
     return keys
@@ -496,6 +497,7 @@ def _validate_and_normalize_payload(payload, idempotency_key, clock=None):
         "job_family": _str(job, "job_family", 160),
         "seniority": _str(job, "seniority", 120),
         "employment_type": _str(job, "employment_type", 120),
+        "contract_duration": _str(job, "contract_duration", 120),
         "schedule": _str(job, "schedule", 120),
         "locations": locations,
         "work_mode": _str(job, "work_mode", 80),
@@ -542,6 +544,12 @@ def _validate_and_normalize_payload(payload, idempotency_key, clock=None):
         else {},
     }
 
+    for field in ("parent_url", "frame_url"):
+        if extraction.get(field):
+            cleaned = sanitize.clean_url(extraction[field], allow_http=True, record_warnings=warnings)
+            if cleaned:
+                normalized_extraction[field] = cleaned
+
     content_sha = sanitize.content_fingerprint(normalized_job, sanitized_html, apply_url)
     payload_sha = hashlib.sha256(
         json.dumps(
@@ -572,14 +580,18 @@ def _validate_and_normalize_payload(payload, idempotency_key, clock=None):
     }
 
 
-def _collect_alias_candidates(source):
+def _collect_alias_candidates(source, parent_url=""):
     candidates = []
     canonical_url = source["canonical_url"]
     for key, evidence in _provider_keys(source, canonical_url):
         candidates.append((key, canonical_url, evidence))
     if _is_specific_detail_url(canonical_url):
         candidates.append((_url_alias_key(canonical_url), canonical_url, "canonical_url"))
-    if source["original_url"] != canonical_url and _is_specific_detail_url(source["original_url"]):
+    # Split panes can keep one search URL for many selected jobs. Keep the
+    # original URL for provenance, without treating it as a stable identifier.
+    board_result = source["site"].lower() in {"glassdoor", "indeed", "linkedin"} and source["job_id"]
+    if (not board_result and source["original_url"] not in (canonical_url, parent_url)
+            and _is_specific_detail_url(source["original_url"])):
         candidates.append((_url_alias_key(source["original_url"]), source["original_url"], "original_url"))
     if source["apply_url"] and _is_specific_detail_url(source["apply_url"]):
         # Strip /apply suffix when linking a board listing to a direct employer posting URL.
@@ -588,7 +600,7 @@ def _collect_alias_candidates(source):
         if apply_base != source["apply_url"] and _is_specific_detail_url(apply_base):
             candidates.append((_url_alias_key(apply_base), apply_base, "apply_url_base"))
     for alt in source.get("alternate_urls") or []:
-        if _is_specific_detail_url(alt):
+        if alt != parent_url and _is_specific_detail_url(alt):
             candidates.append((_url_alias_key(alt), alt, "alternate_url"))
     # Deduplicate preserving order
     seen = set()
@@ -610,6 +622,24 @@ def _resolve_existing_posting(db, alias_candidates):
     return None
 
 
+def _same_version(db, current, normalized):
+    """Keep exact retry hashes but ignore day-to-day drift between relative estimates."""
+    if current["content_sha"] == normalized["content_sha"]:
+        return True
+    job = normalized["job"]
+    if (job["date_posted_basis"] != "relative_observed" or not current["posted"]
+            or not job["date_posted"] or current["posted"] == job["date_posted"]):
+        return False
+    with_original_day = dict(job, date_posted=current["posted"])
+    if sanitize.content_fingerprint(
+        with_original_day, job["sanitized_html"], normalized["source"]["apply_url"]
+    ) != current["content_sha"]:
+        return False
+    row = db.execute("SELECT payload FROM jobs WHERE id=?", (current["job_id"],)).fetchone()
+    return bool(row and json.loads(zlib.decompress(row["payload"])).get("date_posted_basis")
+                == "relative_observed")
+
+
 def _insert_shared_job_row(db, posting_id, normalized, received_at, key_id):
     source = normalized["source"]
     job = normalized["job"]
@@ -629,6 +659,7 @@ def _insert_shared_job_row(db, posting_id, normalized, received_at, key_id):
         "category": job["job_family"],
         "seniority": job["seniority"],
         "employment_type": job["employment_type"],
+        "contract_duration": job["contract_duration"],
         "schedule": job["schedule"],
         "location": loc_display,
         "locations": job["locations"],
@@ -719,6 +750,14 @@ def _insert_shared_job_row(db, posting_id, normalized, received_at, key_id):
                 job["title"],
                 job["employer"],
                 job["hiring_organization"],
+                job["staffing_agency"],
+                job["department"],
+                job["team"],
+                job["job_family"],
+                job["seniority"],
+                job["employment_type"],
+                job["contract_duration"],
+                job["schedule"],
                 loc_display,
                 loc_info["region"],
                 source["site"],
@@ -726,10 +765,18 @@ def _insert_shared_job_row(db, posting_id, normalized, received_at, key_id):
                 source["canonical_url"],
                 source["job_id"],
                 source["requisition_id"],
-                job["job_family"],
                 job["work_mode"],
+                job["attendance_days"],
+                job["time_zones"],
+                job["geographic_restrictions"],
                 job["salary_text"],
+                job["bonus_text"],
+                job["equity_text"],
+                job["benefits_text"],
                 job["sponsorship_text"],
+                job["authorization_text"],
+                job["citizenship_text"],
+                job["clearance_text"],
                 job["full_text"],
             )
             if part
@@ -902,7 +949,9 @@ def ingest_capture(
         f"{normalized['request_id']}:{received_at}".encode("utf-8")
     ).hexdigest()[:12]
     profiles = assess.load_profiles(private_dir)
-    alias_candidates = _collect_alias_candidates(normalized["source"])
+    alias_candidates = _collect_alias_candidates(
+        normalized["source"], normalized["extraction"].get("parent_url", "")
+    )
 
     need_assess = False
     try:
@@ -1022,7 +1071,7 @@ def ingest_capture(
                     ).fetchone()
                     latest_seen = max(existing_posting["last_seen_at"], normalized["captured_at"])
 
-                    if normalized["content_sha"] == current_ver["content_sha"]:
+                    if _same_version(db, current_ver, normalized):
                         # Unchanged save: update last_seen and observation/provenance only.
                         version = current_version
                         result = "already_saved"

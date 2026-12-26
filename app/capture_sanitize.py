@@ -390,6 +390,10 @@ def content_fingerprint(job, sanitized_html_value, apply_url=""):
         "full_text": _canonical_text(job.get("full_text") or ""),
         "sanitized_html": _canonical_html(sanitized_html_value),
     }
+    # An absent optional field must keep the stored v0.1.0 request identity.
+    duration = " ".join(str(job.get("contract_duration") or "").split())
+    if duration:
+        canonical["contract_duration"] = duration
     encoded = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
         "utf-8"
     )

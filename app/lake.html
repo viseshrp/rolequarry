@@ -244,13 +244,18 @@ function showCaptureAssessments(assessments,version){
    append(sk,'b','Skills: ')
    sk.append(document.createTextNode(d.matched_skills.join(', ')))
   }
+  if(Array.isArray(d.applied_preferences)&&d.applied_preferences.length){
+   const ap=append(card,'p','')
+   append(ap,'b','Preferences applied: ')
+   ap.append(document.createTextNode(d.applied_preferences.join(', ')))
+  }
   for(const [heading,items] of [['Constraints',d.constraints],['Cautions',d.cautions],['Gaps',d.gaps],['Supporting excerpts',d.supporting_excerpts]]){
    if(!Array.isArray(items)||!items.length)continue
    append(card,'b',heading)
    const ul=append(card,'ul','')
    for(const item of items.slice(0,5))append(ul,'li',item)
   }
-  append(card,'small',join('Basis: '+(d.basis||'automated'),a.evaluator_version,a.error_code?'Error: '+a.error_code:''))
+  append(card,'small',join('Basis: '+(d.basis||'automated'),a.evaluator_version,d.profile_revision||'',a.error_code?'Error: '+a.error_code:''))
  }
 }
 function showCaptureMeta(data){
@@ -268,10 +273,16 @@ function showCaptureMeta(data){
   ['Closes',rec.expiry||'Not stated'],
   ['First seen',data.first_seen_at||''],
   ['Last seen',data.last_seen_at||''],
-  ['Work mode',join(rec.work_mode,rec.attendance_days)],
+  ['Staffing agency',rec.staffing_agency||''],
+  ['Team / Dept / Family',join(rec.department,rec.team,rec.job_family)],
+  ['Employment',join(rec.employment_type,rec.contract_duration,rec.seniority,rec.schedule)],
+  ['Work mode',join(rec.work_mode,rec.attendance_days,rec.time_zones)],
+  ['Location notes',join(rec.geographic_restrictions,rec.relocation,rec.travel)],
   ['Compensation',join(rec.salary_text,rec.bonus_text,rec.equity_text)],
-  ['Employment',join(rec.employment_type,rec.seniority,rec.department)],
+  ['Benefits',rec.benefits_text||''],
+  ['Eligibility',join(rec.sponsorship_text,rec.authorization_text,rec.citizenship_text,rec.clearance_text)],
   ['Requisition / ID',join(rec.requisition_id,rec.record,rec.tenant)],
+  ['Extraction',join(rec.extraction?.adapter,rec.extraction?.method)],
  ]
  for(const [k,v] of fieldsList){
   if(!v)continue
@@ -305,7 +316,10 @@ function renderDiff(container,oldData,newData){
  const oldRec=oldData.record||{}, newRec=newData.record||{}
  const compareKeys=[
   ['Title','title'],['Employer','employer'],['Location','location'],['Work mode','work_mode'],
-  ['Attendance','attendance_days'],['Salary','salary_text'],['Sponsorship','sponsorship_text'],
+  ['Attendance','attendance_days'],['Time zones','time_zones'],['Seniority','seniority'],
+  ['Team','team'],['Schedule','schedule'],['Salary','salary_text'],['Bonus','bonus_text'],
+  ['Equity','equity_text'],['Benefits','benefits_text'],['Sponsorship','sponsorship_text'],
+  ['Authorization','authorization_text'],['Citizenship','citizenship_text'],
   ['Posted','published'],['Closes','expiry']
  ]
  let changes=0

@@ -72,6 +72,7 @@ Authorization: Bearer rqk_<key-id>_<secret>
     "job_family": "Software Engineering",
     "seniority": "Senior",
     "employment_type": "Full-time",
+    "contract_duration": "",
     "schedule": "Standard weekday",
     "locations": ["Raleigh, NC"],
     "work_mode": "Hybrid",
@@ -120,6 +121,8 @@ Authorization: Bearer rqk_<key-id>_<secret>
   }
 }
 ```
+
+An embedded job can include `extraction.parent_url` and `extraction.frame_url`. The receiver sanitizes both and keeps the enclosing page as source context. A shared parent, a results-page URL and an unscoped employer requisition number cannot identify an individual posting on a multi-employer board. Every saved posting retains its original link.
 
 ### Success Receipt (`201 Created` for `saved`, `200 OK` for `updated` / `already_saved`)
 
@@ -179,3 +182,17 @@ Standard error codes and HTTP statuses:
 | `422` | `unsupported_schema_version` / `incomplete_capture` | Unknown `schema_version` or `extraction.complete !== true` / missing required posting details. |
 | `429` | `rate_limited` | Client exceeded capture rate limit (`Retry-After` header included). |
 | `503` | `storage_busy` / `storage_unavailable` | Transient SQLite lock/busy or storage error (retryable manually). |
+
+## Profile Preferences (`<private>/profiles.json`)
+
+The server evaluates every complete capture version independently against each configured profile in `<private>/profiles.json` (falling back to labeled track defaults when no explicit preferences are supplied). Supported validated preference keys:
+
+- `preferred_regions` / `region`, `nc_preferred`, `us_remote_ok`, `require_remote_includes_nc`. Legacy `locations` and `remote_ok` map to `preferred_regions` and `us_remote_ok` when canonical settings are absent. A profile with `enabled: false` is unavailable.
+- `allowed_work_modes`, `max_onsite_days`, `max_travel_percent`, `min_salary_usd`
+- `sponsorship_policy` (`h1b_transfer_or_sponsorship`, `sponsorship_required`, `not_required`, `citizenship_only`)
+- `required_skills`, `preferred_skills`, `target_role_families`, `excluded_role_families`, `hard_disqualifiers`, `seniority_targets`, `max_years_required`
+- `hard_requirements` (`location`, `sponsorship`, `work_mode`, `min_salary`, `max_onsite_days`, `max_travel_percent`, `required_skills`)
+
+Each stored assessment records `evaluator_version`, `profile_revision`, `basis` (`automated (profile preferences)` vs `automated (track defaults)`), `applied_preferences`, and any `preference_warnings`. Disabled or missing-input profiles record `status: "unavailable"`.
+
+When both observations use `date_posted_basis: "relative_observed"`, a change in the estimated posting day alone does not create a new version. Explicit posting dates still count. Request hashes retain the original day and omit empty contract durations to keep v0.1.0 retries valid.
