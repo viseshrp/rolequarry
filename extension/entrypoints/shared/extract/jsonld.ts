@@ -23,6 +23,11 @@ export interface ParsedJobPostingSchema {
 	descriptionHtml: string;
 	descriptionText: string;
 	department: string;
+	jobFamily: string;
+	seniority: string;
+	schedule: string;
+	benefitsText: string;
+	bonusText: string;
 	geographicRestrictions: string;
 }
 
@@ -112,11 +117,13 @@ function parseSalary(baseSalary: unknown): {
 		day: "day",
 	};
 	const period = periodMap[unitRaw] ?? unitRaw;
+	const currencySymbol =
+		currency === "USD" ? "$" : currency ? `${currency} ` : "";
 	let text = "";
 	if (min !== null && max !== null && min !== max) {
-		text = `${currency === "USD" || !currency ? "$" : `${currency} `}${min.toLocaleString("en-US")} to ${currency === "USD" || !currency ? "$" : `${currency} `}${max.toLocaleString("en-US")}${period ? ` per ${period}` : ""}`;
+		text = `${currencySymbol}${min.toLocaleString("en-US")} to ${currencySymbol}${max.toLocaleString("en-US")}${period ? ` per ${period}` : ""}`;
 	} else if (min !== null) {
-		text = `${currency === "USD" || !currency ? "$" : `${currency} `}${min.toLocaleString("en-US")}${period ? ` per ${period}` : ""}`;
+		text = `${currencySymbol}${min.toLocaleString("en-US")}${period ? ` per ${period}` : ""}`;
 	}
 	return { text, min, max, currency, period };
 }
@@ -209,6 +216,31 @@ function toParsedSchema(
 	const descriptionHtml = rawDesc.trim();
 	const descriptionText = stripTagsToText(descriptionHtml, doc);
 
+	const rawBenefits = asArray(node.jobBenefits as string | string[] | undefined)
+		.map((v) => String(v ?? "").trim())
+		.filter(Boolean)
+		.join("; ");
+	const rawIncentive =
+		typeof node.incentiveCompensation === "string"
+			? node.incentiveCompensation.trim()
+			: "";
+	const rawSchedule =
+		typeof node.workHours === "string" ? node.workHours.trim() : "";
+	const rawSeniority =
+		typeof node.experienceRequirements === "string"
+			? node.experienceRequirements.trim()
+			: "";
+	const rawDept =
+		typeof node.department === "string"
+			? node.department.trim()
+			: typeof node.industry === "string"
+				? node.industry.trim()
+				: "";
+	const rawJobFamily =
+		typeof node.occupationalCategory === "string"
+			? node.occupationalCategory.trim()
+			: "";
+
 	return {
 		title: typeof node.title === "string" ? node.title.trim() : "",
 		employer: orgName,
@@ -232,10 +264,12 @@ function toParsedSchema(
 		validThrough: normalizeIsoDate(node.validThrough) || null,
 		descriptionHtml,
 		descriptionText,
-		department:
-			typeof node.occupationalCategory === "string"
-				? node.occupationalCategory.trim()
-				: "",
+		department: rawDept || rawJobFamily,
+		jobFamily: rawJobFamily,
+		seniority: rawSeniority,
+		schedule: rawSchedule,
+		benefitsText: rawBenefits,
+		bonusText: rawIncentive,
 		geographicRestrictions: applicantReq,
 	};
 }

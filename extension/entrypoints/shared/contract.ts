@@ -25,6 +25,7 @@ export interface CaptureJob {
 	job_family: string;
 	seniority: string;
 	employment_type: string;
+	contract_duration?: string;
 	schedule: string;
 	locations: string[];
 	work_mode: string;
@@ -71,6 +72,8 @@ export interface CaptureExtraction {
 	warnings: string[];
 	evidence: Record<string, string>;
 	timing_ms: Record<string, number>;
+	parent_url?: string;
+	frame_url?: string;
 }
 
 export interface CapturePayload {
@@ -137,6 +140,7 @@ export interface SaveAllSummary {
 	updated: number;
 	alreadySaved: number;
 	incomplete: number;
+	skipped: number;
 	failed: number;
 	unconfirmed: number;
 	unattempted: number;
@@ -144,6 +148,22 @@ export interface SaveAllSummary {
 	stopReason?: string;
 	scopeNote: string;
 }
+
+export type PermissionRequestKind = "batch_detail_origin" | "iframe_capture";
+
+export interface PendingPermissionView {
+	token: string;
+	kind: PermissionRequestKind;
+	targetHost: string;
+	targetOrigin: string;
+	targetUrl: string;
+	jobTitle: string;
+	reason: string;
+	sourceHost: string;
+	expiresAt: number;
+}
+
+export type PermissionDecision = "granted" | "denied" | "skipped" | "cancelled";
 
 export interface ParsedHubUrl {
 	ok: true;

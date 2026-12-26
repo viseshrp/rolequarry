@@ -103,7 +103,7 @@ describe("JSON-LD exhaustive schema shapes and matching", () => {
 
 		expect(schemas[1]?.locations).toEqual(["Remote"]);
 		expect(schemas[1]?.jobId).toBe("J-202");
-		expect(schemas[1]?.salaryText).toBe("$75 per hour");
+		expect(schemas[1]?.salaryText).toBe("75 per hour");
 		expect(schemas[1]?.validThrough).toBe("2027-01-31");
 
 		expect(schemas[2]?.salaryText).toBe("$500 per shift");
@@ -215,8 +215,9 @@ describe("storage, contract, sanitize and toast edge branches", () => {
 				detail: "Grant access to embedded ATS.",
 				actions: [
 					{ id: "open_options", label: "Open Settings" },
-					{ id: "grant_origin", label: "Grant ATS", origin: "https://boards.greenhouse.io/*" },
+					{ id: "open_permission_prompt", label: "Grant ATS", token: "tok-1" },
 					{ id: "open_hub", label: "Open Hub", href: "https://hub.example.org/jobs/cap_1" },
+					{ id: "open_direct_link", label: "Open Direct", href: "https://boards.greenhouse.io/acme/jobs/1" },
 					{ id: "cancel_batch", label: "Cancel" },
 				],
 				persistent: true,
@@ -230,7 +231,7 @@ describe("storage, contract, sanitize and toast edge branches", () => {
 		for (const btn of buttons) {
 			(btn as HTMLButtonElement).click();
 		}
-		expect(clicked).toEqual(["open_options", "grant_origin", "cancel_batch"]);
+		expect(clicked).toEqual(["open_options", "open_permission_prompt", "cancel_batch"]);
 		const link = host?.shadowRoot?.querySelector<HTMLAnchorElement>("a.rq-link");
 		expect(link?.href).toBe("https://hub.example.org/jobs/cap_1");
 		host?.shadowRoot?.querySelector<HTMLButtonElement>(".rq-close")?.click();
@@ -386,7 +387,7 @@ describe("Controller & Options page edge branches", () => {
 				{ id: "rq-test-ext-id" },
 				sendResp,
 			),
-		).toBe(true);
+		).toBe(false);
 		expect(controller.handleRuntimeMessage({ type: "UNKNOWN" }, { id: "rq-test-ext-id" }, sendResp)).toBe(false);
 
 		// Non-batch tab navigation clears badge
@@ -518,7 +519,7 @@ describe("Controller & Options page edge branches", () => {
 		};
 
 		// Unconfigured single save & Save All + missing tab id + unsupported URL
-		const c0 = new CaptureController({ pacingMs: 0 });
+		const c0 = new CaptureController({ pacingMs: 0, permissionTimeoutMs: 30 });
 		await c0.handleActionClick({} as chrome.tabs.Tab);
 		await c0.handleActionClick({ id: 1, url: "https://jobs.example.org/1" } as chrome.tabs.Tab);
 		expect(mock.runtime.openOptionsPage).toHaveBeenCalled();
@@ -717,7 +718,7 @@ describe("Controller & Options page edge branches", () => {
 		])}</script></head><body></body></html>`);
 		const weirdSchemas = extractJobPostingSchemas(weirdLd, "https://jobs.example.org/x");
 		expect(weirdSchemas).toHaveLength(2);
-		expect(weirdSchemas[1]?.salaryText).toBe("$1,000 to $1,500 per week");
+		expect(weirdSchemas[1]?.salaryText).toBe("1,000 to 1,500 per week");
 
 		// 5. Pipeline edge cases: work mode contradiction warning, abbreviated JSON-LD description, mutation observer wait, open shadow DOM inside description
 		const contraDoc = makeDoc(`<!doctype html><html><head>
@@ -755,6 +756,7 @@ describe("Controller & Options page edge branches", () => {
 		const permCtrl = new CaptureController({
 			pacingMs: 0,
 			tabLoadTimeoutMs: 30,
+			permissionTimeoutMs: 30,
 			hubDeps: { fetchImpl: vi.fn(async () => headOk()) },
 		});
 		mock.tabs.sendMessage.mockImplementation(async (_id, msg) => {
@@ -772,7 +774,7 @@ describe("Controller & Options page edge branches", () => {
 			throw "string error";
 		});
 		const permSum = await permCtrl.handleSaveAll({ id: 21, url: "https://jobs.example.org/search" } as chrome.tabs.Tab);
-		expect(permSum?.stopReason).toContain("Permission denied");
+		expect(permSum?.stopReason).toContain("Cancelled at host permission prompt");
 
 		// Action click catching non-Error thrown value
 		await permCtrl.handleActionClick({ id: 22, url: "https://jobs.example.org/1" } as chrome.tabs.Tab);
