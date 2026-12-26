@@ -8,6 +8,8 @@ const requiredFiles = [
 	"entrypoints/background/index.ts",
 	"entrypoints/options/index.html",
 	"entrypoints/options/index.ts",
+	"entrypoints/permission/index.html",
+	"entrypoints/permission/index.ts",
 	"entrypoints/capture.ts",
 	"public/icon/16.png",
 	"public/icon/19.png",
@@ -77,6 +79,18 @@ for (const [size, iconRel] of Object.entries(manifest.icons ?? {})) {
 }
 if (!existsSync(resolve(process.cwd(), ".output/chrome-mv3/capture.js"))) {
 	console.error("Missing on-demand capture.js script in build output.");
+	process.exit(1);
+}
+if (!existsSync(resolve(process.cwd(), ".output/chrome-mv3/permission.html"))) {
+	console.error("Missing trusted permission.html page in build output.");
+	process.exit(1);
+}
+const prodBgJs = readFileSync(
+	resolve(process.cwd(), ".output/chrome-mv3/background.js"),
+	"utf8",
+);
+if (prodBgJs.includes("__RQ_E2E_CONTROLLER__")) {
+	console.error("Production background.js must not include E2E test hooks.");
 	process.exit(1);
 }
 
