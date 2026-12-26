@@ -36,6 +36,6 @@ CMD ["--help"]
 
 FROM hub AS lake
 USER root
-RUN pip install --no-cache-dir --only-binary=:all: duckdb==2.0.1 tzdata
+RUN pip install --no-cache-dir --only-binary=:all: duckdb==2.0.1 nh3==0.3.8 tzdata
 USER 1000:1000
 CMD ["python","lake_web.py"]

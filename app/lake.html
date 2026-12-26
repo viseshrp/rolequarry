@@ -2,48 +2,51 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RoleQuarry · Job search</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#172d31;font:16px/1.5 system-ui,sans-serif}
-header{background:#103436;color:white}main,header>div{max-width:1160px;margin:auto;padding:24px 4%}header>div{display:flex;align-items:center;justify-content:space-between}
-b{font-weight:650}a{color:#096666;text-underline-offset:3px}header a{color:#bbebe0}h1{font-size:clamp(27px,4vw,40px);letter-spacing:-1.3px;line-height:1.15;margin:10px 0}
-p{margin:8px 0}small,#stats,#hint,#page{font-size:14px;color:#516568}form{background:white;border:1px solid #cddbd5;padding:16px;border-radius:12px;margin:20px 0 12px}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}input,button,select{font:inherit;color:inherit;padding:10px 12px;border:1px solid #b8c6c3;border-radius:7px;background:white;min-width:0}
-input[type=search]{flex:1 0 45%;width:100%}button{cursor:pointer}button:hover,summary:hover{color:#02675a;background:#edfaf7}button[type=submit]{background:#00695f;color:white;border-color:#00695f}
-button:disabled{opacity:.4;cursor:auto}label{font-size:15px}summary{cursor:pointer;font-size:14px;color:#00695f}details{margin-top:12px}#filters{margin-top:10px}
-#list{display:grid;gap:9px;margin:16px 0}article{padding:14px 18px;background:white;border:1px solid #d6dfd9;border-radius:9px;overflow-wrap:anywhere}
-.title{display:block;font-size:18px;font-weight:650;text-align:left;padding:0;border:0;color:#075f58}
-.tag{font-size:13px;background:#e6f2ee;color:#12564d;padding:2px 7px;border-radius:5px;display:inline-block}
-dialog{border:none;border-radius:12px;width:min(800px,96%);color:inherit;padding:24px;max-height:90vh;overflow-wrap:anywhere}dialog::backdrop{background:#001e22a6}
+:root{color-scheme:light dark;--bg:#f4f5f1;--fg:#172d31;--card:#ffffff;--border:#cddbd5;--muted:#516568;--accent:#00695f;--accent-dark:#103436;--accent-soft:#e6f2ee;--accent-text:#096666;--fit-bg:#eaf5ef;--warn-bg:#fff5e6;--warn-fg:#7a4300;--bad-bg:#fdecec;--bad-fg:#8a1f1f;--ok-bg:#e3f5ec;--ok-fg:#0d5b3e}
+@media(prefers-color-scheme:dark){:root{--bg:#10191c;--fg:#e6f0ef;--card:#172428;--border:#2d4247;--muted:#9eb6b8;--accent:#19998a;--accent-dark:#0b2629;--accent-soft:#1b383a;--accent-text:#7be0d3;--fit-bg:#16302d;--warn-bg:#382811;--warn-fg:#f7c57c;--bad-bg:#3d1a1d;--bad-fg:#f5a3a8;--ok-bg:#143628;--ok-fg:#8be4bd}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--accent-dark);color:white}main,header>div{max-width:1160px;margin:auto;padding:24px 4%}header>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+b{font-weight:650}a{color:var(--accent-text);text-underline-offset:3px}header a{color:#bbebe0}h1{font-size:clamp(27px,4vw,40px);letter-spacing:-1.3px;line-height:1.15;margin:10px 0}
+p{margin:8px 0}small,#stats,#hint,#page{font-size:14px;color:var(--muted)}form{background:var(--card);border:1px solid var(--border);padding:16px;border-radius:12px;margin:20px 0 12px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}input,button,select{font:inherit;color:inherit;padding:10px 12px;border:1px solid var(--border);border-radius:7px;background:var(--card);min-width:0}
+input:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=search]{flex:1 0 45%;width:100%}button{cursor:pointer}button:hover,summary:hover{color:var(--accent-text);background:var(--accent-soft)}button[type=submit]{background:var(--accent);color:white;border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:auto}label{font-size:15px}summary{cursor:pointer;font-size:14px;color:var(--accent-text)}details{margin-top:12px}#filters{margin-top:10px}
+#list{display:grid;gap:9px;margin:16px 0}article{padding:14px 18px;background:var(--card);border:1px solid var(--border);border-radius:9px;overflow-wrap:anywhere}
+.title{display:block;font-size:18px;font-weight:650;text-align:left;padding:0;border:0;background:transparent;color:var(--accent-text);margin-top:6px}
+.tag{font-size:13px;background:var(--accent-soft);color:var(--accent-text);padding:2px 7px;border-radius:5px;display:inline-block}
+.tag.ok{background:var(--ok-bg);color:var(--ok-fg)}.tag.warn{background:var(--warn-bg);color:var(--warn-fg)}.tag.bad{background:var(--bad-bg);color:var(--bad-fg)}
+dialog{border:1px solid var(--border);border-radius:12px;width:min(900px,96%);background:var(--card);color:inherit;padding:24px;max-height:90vh;overflow-wrap:anywhere}
+dialog:modal{overscroll-behavior:contain}dialog::backdrop{background:#001e22a6;overflow:hidden;overscroll-behavior:contain}
 #close{float:right;position:sticky;top:0}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}#raw{font:13px/1.5 monospace}
-#dossier{padding:14px;border:1px solid #b8c6c3;border-radius:10px;background:#f6faf9;margin:14px 0}
-#dossier p{font-size:15px;color:#345659}
-#dossier button:first-child{background:#00695f;color:white}
-#dossier select:disabled{opacity:1;background:transparent;border:none;padding:0}
-#dossier a{font-weight:600}
-#fit{background:#eaf5ef;border-radius:8px;padding:12px}#fit:empty{display:none}
-nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin-left:auto}
-[hidden]{display:none!important}
-#stats{color:#d6eee7;text-align:right}
-#views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:18px}
-#views button{font-weight:600}
-#views [aria-pressed=true]{background:#103436;color:white;border-color:#103436}
-#scope{margin-bottom:12px}
-#filters{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
-#filters input{width:100%;display:block;margin-top:4px;min-height:44px}
-#filters label{font-size:14px}
-#filters input[type=date]{max-width:100%;padding-inline:6px}
-.title{margin-top:6px}
-#fit h3{margin:0 0 10px}
-#fit h3:not(:first-child){margin-top:20px}
-#stamp{font-size:14px;color:#516568}
+#dossier{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);margin:14px 0}
+#dossier p{font-size:15px;color:var(--muted)}#dossier button:first-child{background:var(--accent);color:white}
+#dossier select:disabled{opacity:1;background:transparent;border:none;padding:0}#dossier a{font-weight:600}
+#fit{background:var(--fit-bg);border-radius:8px;padding:12px;margin:12px 0}#fit:empty{display:none}
+#capture-meta,#version-bar,#compare-box,#capture-fit,#body-controls{margin:12px 0}
+#capture-meta:empty,#version-bar:empty,#compare-box:empty,#capture-fit:empty,#body-controls:empty{display:none}
+.meta-box{padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);font-size:14px}
+.meta-grid{display:grid;gap:6px 16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.assess-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.assess-card{border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--bg)}
+.assess-card h3{margin:0 0 6px;font-size:17px}.assess-card ul{margin:6px 0;padding-left:20px}.assess-card li{margin:3px 0}
+.view-btn[aria-pressed=true]{background:var(--accent-dark);color:white;border-color:var(--accent-dark)}
+#formatted{border:1px solid var(--border);border-radius:8px;padding:16px;background:var(--bg);line-height:1.6;overflow-x:auto}
+#formatted h1,#formatted h2,#formatted h3,#formatted h4{margin:16px 0 8px;line-height:1.25}
+#formatted table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}#formatted th,#formatted td{border:1px solid var(--border);padding:6px 8px;text-align:left}
+#formatted ul,#formatted ol{padding-left:22px;margin:8px 0}
+.diff-add{background:var(--ok-bg);color:var(--ok-fg);padding:2px 6px;border-radius:4px;display:block;margin:2px 0}
+.diff-del{background:var(--bad-bg);color:var(--bad-fg);padding:2px 6px;border-radius:4px;display:block;margin:2px 0}
+nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin-left:auto}[hidden]{display:none!important}
+#stats{color:#d6eee7;text-align:right}#views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:18px}
+#views button{font-weight:600}#views [aria-pressed=true]{background:var(--accent-dark);color:white;border-color:var(--accent-dark)}
+#scope{margin-bottom:12px}#filters{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#filters input{width:100%;display:block;margin-top:4px;min-height:44px}#filters label{font-size:14px}#filters input[type=date]{max-width:100%;padding-inline:6px}
+#fit h3{margin:0 0 10px}#fit h3:not(:first-child){margin-top:20px}#stamp{font-size:14px;color:var(--muted)}
 @media(max-width:680px){
- #views,#filters{grid-template-columns:repeat(2,minmax(0,1fr))}
- #views button{padding-inline:4px}
- #stats{max-width:60%}
- input[type=search]{flex-basis:100%}
- form{padding:12px}
- select{flex:auto;max-width:100%}
- dialog{padding:16px}
- #page{margin:0}
+ #views,#filters{grid-template-columns:repeat(2,minmax(0,1fr))}#views button{padding-inline:4px}#stats{max-width:60%}
+ input[type=search]{flex-basis:100%}form{padding:12px}select{flex:auto;max-width:100%}dialog{padding:16px}#page{margin:0}
+ .assess-grid{grid-template-columns:1fr}
 }
 @media(max-width:380px){#filters{grid-template-columns:1fr}}
 </style>
@@ -51,11 +54,12 @@ nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin
 <main>
 <h1>Job search</h1>
 <nav id="views" aria-label="Views">
- <button data-view="active" aria-pressed="true">Active Jobs</button>
- <button data-view="history" aria-pressed="false">Job History</button>
- <button data-view="assessments" aria-pressed="false">Assessments</button>
- <button data-view="archive" aria-pressed="false">Archive</button>
+ <button type="button" data-view="active" aria-pressed="true">Active Jobs</button>
+ <button type="button" data-view="history" aria-pressed="false">Job History</button>
+ <button type="button" data-view="assessments" aria-pressed="false">Assessments</button>
+ <button type="button" data-view="archive" aria-pressed="false">Archive</button>
 </nav>
+<search>
 <form id="form">
  <div class="row" id="scope" hidden>
   <select id="history" aria-label="Job collection" hidden>
@@ -93,23 +97,35 @@ nav{justify-content:space-between}h2{font-size:23px;line-height:1.2}#page{margin
   </div>
  </details>
 </form>
+</search>
 <div id="hint"></div>
 <section id="list" aria-label="Results"></section>
-<nav class="row" aria-label="Result pages"><button id="prev">← Previous</button><button id="next">Next →</button></nav>
+<nav class="row" aria-label="Result pages"><button type="button" id="prev">← Previous</button><button type="button" id="next">Next →</button></nav>
 <p id="stamp"></p>
 </main>
-<dialog id="detail" aria-labelledby="heading">
- <button id="close">Close</button><h2 id="heading"></h2><div id="sub"></div>
- <p class="row" id="links"></p><section id="dossier" aria-live="polite" hidden></section><div id="fit"></div>
+<dialog id="detail" closedby="any" aria-labelledby="heading">
+ <button type="button" id="close">Close</button>
+ <h2 id="heading"></h2>
+ <div id="sub"></div>
+ <p class="row" id="links"></p>
+ <section id="capture-meta"></section>
+ <section id="version-bar"></section>
+ <section id="compare-box"></section>
+ <section id="dossier" aria-live="polite" hidden></section>
+ <section id="capture-fit" aria-label="Automated profile assessments"></section>
+ <div id="fit"></div>
+ <div id="body-controls" class="row"></div>
+ <div id="formatted" hidden></div>
  <pre id="body"></pre>
  <details id="more"><summary>Original fields and provenance</summary><pre id="raw"></pre></details>
 </dialog>
 <script>
 const $=id=>document.getElementById(id), form=$('form'), fmt=n=>n.toLocaleString(), fields=form.elements
-let view='active',start=0,request=0,detailRequest=0,download
+const SAFE_TAGS=new Set(['p','br','hr','h1','h2','h3','h4','h5','h6','ul','ol','li','dl','dt','dd','blockquote','pre','code','strong','b','em','i','u','s','sub','sup','mark','small','span','div','section','article','header','footer','table','thead','tbody','tfoot','tr','th','td','caption','a'])
+let view='active',start=0,request=0,detailRequest=0,download,activeCapture=null
 function append(p,t,s,c){
  const e=document.createElement(t)
- e.textContent=s
+ if(s!==undefined&&s!==null)e.textContent=s
  if(c)e.className=c
  p.append(e)
  return e
@@ -119,17 +135,257 @@ async function get(url){
  if(!r.ok)throw Error('Search failed. Check your filters and retry.')
  return r.json()
 }
-function original(p,url){
+function safeHref(url){
  try{
   const u=new URL(url)
-  if(!['https:','http:'].includes(u.protocol))return
-  const a=append(p,'a','Original posting ↗')
-  a.href=u.href
-  a.target='_blank'
-  a.rel='noopener noreferrer'
+  if(['https:','http:','mailto:'].includes(u.protocol))return u.href
  }catch{}
+ return ''
+}
+function original(p,url,label='Original posting ↗'){
+ const href=safeHref(url)
+ if(!href||href.startsWith('mailto:'))return
+ const a=append(p,'a',label)
+ a.href=href
+ a.target='_blank'
+ a.rel='noopener noreferrer'
 }
 function join(...s){return s.filter(Boolean).join(' · ')}
+function renderSafeHtml(container,htmlText){
+ container.replaceChildren()
+ if(!htmlText)return false
+ try{
+  if('setHTML' in Element.prototype){
+   container.setHTML(htmlText,{sanitizer:{
+    elements:[...SAFE_TAGS],
+    attributes:['href','title','colspan','rowspan','scope','start']
+   }})
+   for(const a of container.querySelectorAll('a')){
+    const href=safeHref(a.getAttribute('href')||'')
+    if(!href){a.replaceWith(document.createTextNode(a.textContent||''));continue}
+    a.setAttribute('href',href)
+    if(!href.startsWith('mailto:')){a.setAttribute('target','_blank');a.setAttribute('rel','noopener noreferrer')}
+   }
+   return Boolean(container.textContent.trim())
+  }
+  const doc=new DOMParser().parseFromString(htmlText,'text/html')
+  const walk=node=>{
+   if(node.nodeType===Node.TEXT_NODE)return document.createTextNode(node.nodeValue||'')
+   if(node.nodeType!==Node.ELEMENT_NODE)return null
+   const tag=node.tagName.toLowerCase()
+   if(!SAFE_TAGS.has(tag))return null
+   const el=document.createElement(tag)
+   if(tag==='a'){
+    const href=safeHref(node.getAttribute('href')||'')
+    if(!href)return document.createTextNode(node.textContent||'')
+    el.setAttribute('href',href)
+    if(!href.startsWith('mailto:')){el.setAttribute('target','_blank');el.setAttribute('rel','noopener noreferrer')}
+    const title=node.getAttribute('title')
+    if(title)el.setAttribute('title',title)
+   }
+   if(tag==='th'||tag==='td'){
+    for(const k of ['colspan','rowspan','scope']){
+     const v=node.getAttribute(k)
+     if(v)el.setAttribute(k,v)
+    }
+   }
+   if(tag==='ol'&&node.getAttribute('start'))el.setAttribute('start',node.getAttribute('start'))
+   for(const child of node.childNodes){
+    const built=walk(child)
+    if(built)el.append(built)
+   }
+   return el
+  }
+  for(const child of doc.body.childNodes){
+   const built=walk(child)
+   if(built)container.append(built)
+  }
+  return Boolean(container.textContent.trim())
+ }catch{
+  container.replaceChildren()
+  return false
+ }
+}
+function fitTone(label){
+ const l=(label||'').toLowerCase()
+ if(l.includes('strong')||l.includes('good'))return 'ok'
+ if(l.includes('potential')||l.includes('pending'))return 'warn'
+ if(l.includes('weak')||l.includes('out')||l.includes('fail')||l.includes('unavailable'))return 'bad'
+ return ''
+}
+function showCaptureAssessments(assessments,version){
+ const root=$('capture-fit')
+ root.replaceChildren()
+ if(!Array.isArray(assessments)||!assessments.length)return
+ append(root,'h3','Automated profile assessments · v'+version)
+ const grid=append(root,'div','','assess-grid')
+ for(const a of assessments){
+  const d=a.details||{}
+  const card=append(grid,'div','','assess-card')
+  const head=append(card,'div','','row')
+  append(head,'h3',accountName(a.profile))
+  const label=a.status==='pending'?'Pending':a.fit_label||a.status
+  append(head,'span',label,'tag '+fitTone(label))
+  if(a.score!==null&&a.score!==undefined)append(head,'small','Score '+a.score)
+  append(card,'p',a.summary||d.summary||'Automated evaluation in progress.')
+  if(d.sponsorship){
+   const sp=append(card,'p','')
+   append(sp,'b','Sponsorship: ')
+   sp.append(document.createTextNode(d.sponsorship.label||d.sponsorship.category))
+   if(d.sponsorship.excerpt)append(card,'small','“'+d.sponsorship.excerpt+'”')
+  }
+  if(d.location){
+   const lp=append(card,'p','')
+   append(lp,'b','Location: ')
+   lp.append(document.createTextNode(join(d.location.region,d.location.work_mode)))
+  }
+  if(Array.isArray(d.matched_skills)&&d.matched_skills.length){
+   const sk=append(card,'p','')
+   append(sk,'b','Skills: ')
+   sk.append(document.createTextNode(d.matched_skills.join(', ')))
+  }
+  for(const [heading,items] of [['Constraints',d.constraints],['Cautions',d.cautions],['Gaps',d.gaps],['Supporting excerpts',d.supporting_excerpts]]){
+   if(!Array.isArray(items)||!items.length)continue
+   append(card,'b',heading)
+   const ul=append(card,'ul','')
+   for(const item of items.slice(0,5))append(ul,'li',item)
+  }
+  append(card,'small',join('Basis: '+(d.basis||'automated'),a.evaluator_version,a.error_code?'Error: '+a.error_code:''))
+ }
+}
+function showCaptureMeta(data){
+ const meta=$('capture-meta')
+ meta.replaceChildren()
+ if(!data.posting_id)return
+ const box=append(meta,'div','','meta-box')
+ const rec=data.record||{}
+ const grid=append(box,'div','','meta-grid')
+ const statusText=data.active_eligible?'Active-eligible':'History only'+(data.eligibility_reason?' ('+data.eligibility_reason.replaceAll('_',' ')+')':'')
+ const fieldsList=[
+  ['Status',statusText],
+  ['Version','v'+data.version+' of '+data.current_version],
+  ['Source posting date',join(rec.published||'Missing',rec.date_posted_raw?`(${rec.date_posted_raw})`:'',rec.date_posted_basis?`[${rec.date_posted_basis}]`:'')],
+  ['Closes',rec.expiry||'Not stated'],
+  ['First seen',data.first_seen_at||''],
+  ['Last seen',data.last_seen_at||''],
+  ['Work mode',join(rec.work_mode,rec.attendance_days)],
+  ['Compensation',join(rec.salary_text,rec.bonus_text,rec.equity_text)],
+  ['Employment',join(rec.employment_type,rec.seniority,rec.department)],
+  ['Requisition / ID',join(rec.requisition_id,rec.record,rec.tenant)],
+ ]
+ for(const [k,v] of fieldsList){
+  if(!v)continue
+  const item=append(grid,'div','')
+  append(item,'b',k+': ')
+  item.append(document.createTextNode(v))
+ }
+ if(Array.isArray(data.aliases)&&data.aliases.length){
+  const det=append(box,'details','')
+  append(det,'summary','Source links & aliases ('+data.aliases.length+')')
+  const ul=append(det,'ul','')
+  for(const al of data.aliases){
+   const li=append(ul,'li','')
+   original(li,al.source_url,al.source_url)
+   li.append(document.createTextNode(' — '+join(al.source_site,al.evidence,'seen '+al.last_seen_at)))
+  }
+ }
+ if(Array.isArray(data.observations)&&data.observations.length){
+  const det=append(box,'details','')
+  append(det,'summary','Observations ('+data.observations.length+')')
+  const ul=append(det,'ul','')
+  for(const ob of data.observations.slice(0,15)){
+   append(ul,'li',join('v'+ob.version,ob.outcome,ob.source_site,'captured '+ob.captured_at,'received '+ob.received_at))
+  }
+ }
+}
+function renderDiff(container,oldData,newData){
+ container.replaceChildren()
+ const box=append(container,'div','','meta-box')
+ append(box,'b',`Comparing v${oldData.version} → v${newData.version}`)
+ const oldRec=oldData.record||{}, newRec=newData.record||{}
+ const compareKeys=[
+  ['Title','title'],['Employer','employer'],['Location','location'],['Work mode','work_mode'],
+  ['Attendance','attendance_days'],['Salary','salary_text'],['Sponsorship','sponsorship_text'],
+  ['Posted','published'],['Closes','expiry']
+ ]
+ let changes=0
+ for(const [label,key] of compareKeys){
+  const a=String(oldRec[key]||''), b=String(newRec[key]||'')
+  if(a!==b){
+   changes++
+   const p=append(box,'p','')
+   append(p,'b',label+': ')
+   append(p,'span','- '+(a||'(empty)'),'diff-del')
+   append(p,'span','+ '+(b||'(empty)'),'diff-add')
+  }
+ }
+ const oldLines=new Set((oldData.body||'').split('\n').map(l=>l.trim()).filter(Boolean))
+ const newLines=new Set((newData.body||'').split('\n').map(l=>l.trim()).filter(Boolean))
+ const removed=[...oldLines].filter(l=>!newLines.has(l))
+ const added=[...newLines].filter(l=>!oldLines.has(l))
+ if(removed.length||added.length){
+  changes++
+  append(box,'b','Description changes')
+  for(const l of removed.slice(0,20))append(box,'span','- '+l,'diff-del')
+  for(const l of added.slice(0,20))append(box,'span','+ '+l,'diff-add')
+ }
+ if(!changes)append(box,'p','Identical normalized content between these versions.')
+}
+function showVersionBar(data){
+ const bar=$('version-bar'), cmp=$('compare-box')
+ bar.replaceChildren()
+ cmp.replaceChildren()
+ if(!data.posting_id||!Array.isArray(data.versions)||!data.versions.length)return
+ const row=append(bar,'div','','row')
+ append(row,'b','Versions:')
+ for(const v of data.versions){
+  const b=append(row,'button',`v${v.version} (${String(v.captured_at||'').slice(0,10)})`,'view-btn')
+  b.type='button'
+  b.setAttribute('aria-pressed',String(v.version===data.version))
+  b.onclick=()=>openCapture(data.posting_id,v.version,true)
+ }
+ if(data.versions.length>1){
+  const sel=append(row,'select','')
+  sel.setAttribute('aria-label','Compare with another version')
+  append(sel,'option','Compare with…').value=''
+  for(const v of data.versions){
+   if(v.version!==data.version)append(sel,'option',`v${v.version} (${String(v.captured_at||'').slice(0,10)})`).value=String(v.version)
+  }
+  sel.onchange=async()=>{
+   cmp.replaceChildren()
+   if(!sel.value)return
+   const other=await get('/api/capture?'+new URLSearchParams({posting_id:data.posting_id,version:sel.value}))
+   const first=other.version<data.version?other:data
+   const second=other.version<data.version?data:other
+   renderDiff(cmp,first,second)
+  }
+ }
+}
+function setupBodyToggle(data){
+ const controls=$('body-controls'), formatted=$('formatted'), plain=$('body')
+ controls.replaceChildren()
+ plain.textContent=data.body||'Only the original fields were saved for this record.'
+ if(data.sanitized_html){
+  const ok=renderSafeHtml(formatted,data.sanitized_html)
+  if(ok){
+   const bFmt=append(controls,'button','Formatted capture','view-btn')
+   const bTxt=append(controls,'button','Plain text','view-btn')
+   bFmt.type=bTxt.type='button'
+   const showFmt=useFmt=>{
+    formatted.hidden=!useFmt
+    plain.hidden=useFmt
+    bFmt.setAttribute('aria-pressed',String(useFmt))
+    bTxt.setAttribute('aria-pressed',String(!useFmt))
+   }
+   bFmt.onclick=()=>showFmt(true)
+   bTxt.onclick=()=>showFmt(false)
+   showFmt(true)
+   return
+  }
+ }
+ formatted.hidden=true
+ plain.hidden=false
+}
 function showResearch(a){
  if(!a?.priority || !a?.excerpts)return
  const fit=$('fit')
@@ -172,7 +428,7 @@ function showFit(g,layer){
   const lines=typeof value==='object' && value?Object.values(value):[value]
   const text=lines.filter(v=>typeof v==='string' && v.trim())
   if(!text.length)continue
-  if(!heading)append($('fit'),'h3',layer==='BA review'?'Business analyst assessment':'Saved assessment')
+  if(!heading)append($('fit'),'h3',layer==='BA review'?'Business analyst assessment':'Saved human assessment')
   heading=true
   append($('fit'),'b',name)
   for(const line of text)append($('fit'),'p',line)
@@ -213,6 +469,7 @@ async function dossierFor(j,me,preferred){
  const key=new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id})
  function button(label,action){
   const b=append(controls,'button',label)
+  b.type='button'
   b.onclick=()=>run(action)
  }
  let busy=false
@@ -271,30 +528,72 @@ async function dossierFor(j,me,preferred){
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden&&$('detail').open)dossierRefresh?.()
 })
-function restoreSearch(){
- if(!['#dossier-connected','#dossier-cancelled'].includes(location.hash))return search()
- history.replaceState(null,'',location.pathname)
- const saved=sessionStorage.getItem('rq-return')
- sessionStorage.removeItem('rq-return')
- if(!saved)return search()
- const state=JSON.parse(saved)
- view=state.view
- if(view!=='active')$(view).value=state.mode
- for(const [name,value] of state.filters){
-  const el=fields.namedItem(name)
-  if(el?.type==='checkbox')el.checked=value
-  else if(el)el.value=value
+function clearDialog(){
+ for(const k of ['links','fit','raw','capture-meta','version-bar','compare-box','capture-fit','body-controls'])$(k).replaceChildren()
+ $('formatted').replaceChildren()
+ $('formatted').hidden=true
+ $('body').hidden=false
+}
+function renderDetailPayload(data,j){
+ $('heading').textContent=data.record?.title||j.title||'Saved record'
+ $('sub').textContent=join(data.record?.employer||data.record?.company||j.employer,data.record?.location||j.location,data.record?.source||j.source)
+ $('links').replaceChildren()
+ const primaryUrl=data.record?.posting_url||data.record?.url||j.url
+ original($('links'),primaryUrl,'Original posting ↗')
+ if(data.record?.apply_url&&data.record.apply_url!==primaryUrl)original($('links'),data.record.apply_url,'Apply link ↗')
+ if(Array.isArray(data.record?.links)){
+  for(const link of new Set(data.record.links))if(link!==primaryUrl&&link!==data.record?.apply_url)original($('links'),link,'Source link ↗')
  }
- search(state.start)
- openJob(state.j,state.person)
+ if(data.posting_id){
+  const dl=append($('links'),'a','Permalink')
+  dl.href=`/jobs/${encodeURIComponent(data.posting_id)}/versions/${data.version}`
+ }
+ showCaptureMeta(data)
+ showVersionBar(data)
+ showCaptureAssessments(data.capture_assessments,data.version)
+ showFit(data.review||data.record?.assessment,j.layer)
+ for(const item of data.linked||[])showFit(item.assessment,item.layer)
+ showResearch(data.record?.research_analysis)
+ setupBodyToggle(data)
+ const s=JSON.stringify(data,null,2)
+ $('raw').textContent=s
+ if(download)URL.revokeObjectURL(download)
+ download=URL.createObjectURL(new Blob([s],{type:'application/json'}))
+ const a=append($('links'),'a','Save full record')
+ a.href=download
+ a.download='record-'+(data.posting_id||j.id||j.row)+'.json'
+}
+async function openCapture(postingId,version,pushUrl=false){
+ const me=++detailRequest
+ activeCapture={postingId,version}
+ $('heading').textContent='Loading capture…'
+ $('sub').textContent=''
+ $('body').textContent='Loading…'
+ $('more').open=false
+ clearDialog()
+ if(!$('detail').open)$('detail').showModal()
+ $('detail').scrollTop=0
+ try{
+  const params=new URLSearchParams({posting_id:postingId})
+  if(version)params.set('version',String(version))
+  const data=await get('/api/capture?'+params)
+  if(me!==detailRequest)return
+  if(pushUrl)history.replaceState(null,'',`/jobs/${encodeURIComponent(data.posting_id)}/versions/${data.version}`)
+  const synth={id:data.id,person:'shared',layer:'Browser',kind:'Description',url:data.record?.url||''}
+  dossierFor(synth,me)
+  renderDetailPayload(data,synth)
+ }catch(e){
+  if(me===detailRequest)$('body').textContent='Could not load capture: '+e.message
+ }
 }
 async function openJob(j,preferred){
  const me=++detailRequest
+ activeCapture=null
  $('heading').textContent=j.title||'Saved record'
  $('sub').textContent=join(j.employer,j.location,j.source)
  $('body').textContent='Loading…'
  $('more').open=false
- for(const k of ['links','fit','raw'])$(k).replaceChildren()
+ clearDialog()
  $('detail').showModal()
  $('detail').scrollTop=0
  original($('links'),j.url)
@@ -302,20 +601,8 @@ async function openJob(j,preferred){
  try{
   const data=await get('/api/detail?'+new URLSearchParams(j.file?{file:j.file,row:j.row}:{id:j.id}))
   if(me!==detailRequest)return
-  $('body').textContent=data.body||'Only the original fields were saved for this record.'
-  showFit(data.review||data.record.assessment,j.layer)
-  for(const item of data.linked||[])showFit(item.assessment,item.layer)
-  showResearch(data.record.research_analysis)
-  const s=JSON.stringify(data,null,2)
-  $('raw').textContent=s
-  if(Array.isArray(data.record.links)){
-   for(const link of new Set(data.record.links))if(link!==j.url)original($('links'),link)
-  }
-  if(download)URL.revokeObjectURL(download)
-  download=URL.createObjectURL(new Blob([s],{type:'application/json'}))
-  const a=append($('links'),'a','Save full record')
-  a.href=download
-  a.download='record-'+(j.id||j.row)+'.json'
+  if(data.posting_id)activeCapture={postingId:data.posting_id,version:data.version}
+  renderDetailPayload(data,j)
  }catch(e){if(me===detailRequest)$('body').textContent=e.message}
 }
 function collection(){
@@ -341,9 +628,18 @@ function card(j){
   j.kind==='Card'?'Partial capture':j.layer==='Assessment'?'Assessment':j.layer
  const fit=j.reviews?.find(r=>r.grade)
  append(line,'span',join(label,j.number?'#'+j.number:'',j.grade||fit?.grade),'tag')
+ if(j.capture){
+  append(line,'span','v'+j.capture.version,'tag')
+  for(const ca of j.capture.assessments||[]){
+   const fl=ca.status==='pending'?'Pending':ca.fit_label||ca.status
+   append(line,'span',accountName(ca.profile)+': '+fl,'tag '+fitTone(fl))
+  }
+ }
  if(j.reviews?.length && !['Assessment','BA review'].includes(j.layer))append(line,'span','Assessed','tag')
  append(line,'small',join(j.person,j.source,j.posted?'Posted '+String(j.posted).slice(0,10):''))
- append(a,'button',j.title||'Saved record','title').onclick=()=>openJob(j)
+ const btn=append(a,'button',j.title||'Saved record','title')
+ btn.type='button'
+ btn.onclick=()=>openJob(j)
  append(a,'div',join(j.employer,j.location,j.category))
  if(j.file)append(a,'small',j.file)
 }
@@ -371,6 +667,32 @@ async function search(offset=0){
   for(const j of rows.slice(0,30))card(j)
  }catch(e){if(me===request)$('page').textContent=e.message}
 }
+function restoreSearch(){
+ const deepMatch=/^\/jobs\/([A-Za-z0-9_-]{4,80})(?:\/versions\/([1-9]\d{0,5}))?\/?$/.exec(location.pathname)
+ if(deepMatch){
+  search()
+  openCapture(deepMatch[1],deepMatch[2]?Number(deepMatch[2]):null,false)
+  return
+ }
+ if(!['#dossier-connected','#dossier-cancelled'].includes(location.hash))return search()
+ history.replaceState(null,'',location.pathname)
+ const saved=sessionStorage.getItem('rq-return')
+ sessionStorage.removeItem('rq-return')
+ if(!saved)return search()
+ const state=JSON.parse(saved)
+ view=state.view
+ if(view!=='active')$(view).value=state.mode
+ for(const [name,value] of state.filters){
+  const el=fields.namedItem(name)
+  if(el?.type==='checkbox')el.checked=value
+  else if(el)el.value=value
+ }
+ search(state.start)
+ openJob(state.j,state.person)
+}
+$('detail').addEventListener('close',()=>{
+ if(location.pathname.startsWith('/jobs/'))history.replaceState(null,'','/')
+})
 for(const b of $('views').children)b.onclick=()=>{view=b.dataset.view;search()}
 for(const s of $('scope').querySelectorAll('select'))s.onchange=()=>search()
 form.onsubmit=e=>{e.preventDefault();search()}

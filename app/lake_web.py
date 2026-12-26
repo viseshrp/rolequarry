@@ -1,9 +1,11 @@
-"""Private combined Datasette, full-text search and raw Parquet explorer."""
+"""Private combined Datasette, full-text search, browser capture receiver and Parquet explorer."""
 
 import asyncio
 import ctypes
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -11,17 +13,20 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs
 
-import duckdb
+import capture_auth
+import capture_store
 import dossier
+import duckdb
 import lake_index as idx
-from lake_search import date_limits, detail, search_jobs
 import uvicorn
 from datasette.app import Datasette
 from lake_bridge import lan_peer
+from lake_search import date_limits, detail, search_jobs
 from role_scope import today
 
 here = Path(__file__).resolve().parent
 local = False
+captures_enabled = True
 store = Path("/store")
 private = Path("/private")
 path = store / "history.sqlite"
@@ -30,6 +35,15 @@ lock = threading.Lock()
 scan = threading.Semaphore(1)
 last = 0
 state = "Starting"
+rate_limiter = capture_auth.RateLimiter()
+
+CAPTURE_ROUTE = "/api/v1/captures"
+DEEP_LINK_RE = re.compile(r"^/jobs/([A-Za-z0-9_-]{4,80})(?:/versions/([1-9]\d{0,5}))?/?$")
+HTML_CSP = (
+    b"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+    b"connect-src 'self'; img-src 'none'; media-src 'none'; object-src 'none'; "
+    b"frame-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+)
 
 
 def connect():
@@ -47,6 +61,8 @@ def refresh(force=False):
             return
         state = "Syncing"
         try:
+            if path.is_file():
+                capture_store.ensure_migrated(path)
             amount = idx.refresh(store, private)
             state = "Current"
             last = time.monotonic()
@@ -218,6 +234,12 @@ def api(route, q):
             return search(db, q)
         if route == "/api/detail":
             return feeds(db, q, True) if "file" in q else detail(db, int(q["id"]))
+        if route == "/api/capture":
+            posting_id = q.get("posting_id", "").strip()
+            if not capture_store.POSTING_ID_RE.fullmatch(posting_id):
+                raise ValueError("Invalid posting_id")
+            version = int(q["version"]) if q.get("version") else None
+            return capture_store.get_capture_detail(db, posting_id, version)
         if route == "/api/receipts":
             request_refresh()
             return dict(
@@ -228,6 +250,63 @@ def api(route, q):
                 state=state,
             )
     return None
+
+
+def _capture_writable():
+    return (not local) or captures_enabled
+
+
+def _check_capture_ready():
+    if not path.is_file():
+        return False
+    if not os.access(path, os.R_OK | os.W_OK):
+        return False
+    try:
+        with closing(connect()) as db:
+            db.execute("SELECT 1").fetchone()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def _correlation_id():
+    return "cap_" + hashlib.sha256(f"{time.time_ns()}:{os.getpid()}".encode()).hexdigest()[:12]
+
+
+def _error_payload(code, message, recovery, retryable=False, correlation_id=None):
+    return {
+        "schema_version": capture_store.SCHEMA_VERSION,
+        "error": {
+            "code": code,
+            "message": message,
+            "recovery": recovery,
+            "retryable": retryable,
+        },
+        "correlation_id": correlation_id or _correlation_id(),
+    }
+
+
+async def _read_bounded_body(receive, max_bytes):
+    chunks = []
+    total = 0
+    while True:
+        event = await receive()
+        if event["type"] != "http.request":
+            break
+        chunk = event.get("body", b"")
+        if chunk:
+            total += len(chunk)
+            if total > max_bytes:
+                raise capture_store.CaptureError(
+                    413,
+                    "payload_too_large",
+                    f"Capture payload exceeds the {max_bytes} byte limit.",
+                    "Ensure only the job posting text and sanitized HTML are submitted, not the entire page DOM.",
+                )
+            chunks.append(chunk)
+        if not event.get("more_body", False):
+            break
+    return b"".join(chunks)
 
 
 def application():
@@ -250,13 +329,18 @@ def application():
         if scope["type"] != "http":
             return
         route = scope["path"]
-        headers = dict(scope["headers"])
+        method = scope["method"]
+        headers = {k.lower(): v for k, v in scope["headers"]}
 
-        async def reply(status, value, mime=b"application/json", extra=None):
+        async def reply(status, value, mime=b"application/json", extra=None, head_only=False):
             data = (
-                value
-                if isinstance(value, bytes)
-                else json.dumps(value, ensure_ascii=True, default=str).encode()
+                b""
+                if head_only
+                else (
+                    value
+                    if isinstance(value, bytes)
+                    else json.dumps(value, ensure_ascii=True, default=str).encode()
+                )
             )
             await send(
                 {
@@ -278,27 +362,234 @@ def application():
             return await reply(403, {})
         if route == "/health":
             return await reply(200, {"ok": True})
-        if local and headers.get(b"host", b"").split(b":")[0] != b"127.0.0.1":
+        if local and headers.get(b"host", b"").split(b":")[0] not in (b"127.0.0.1", b"localhost"):
             return await reply(403, {})
+
+        # Scoped write endpoint for browser captures
+        if route == CAPTURE_ROUTE:
+            started = time.monotonic()
+            corr = _correlation_id()
+            if not _capture_writable():
+                return await reply(
+                    405,
+                    _error_payload(
+                        "method_not_allowed",
+                        "Capture writes are disabled in read-only viewer mode.",
+                        "Connect the extension to the writable RoleQuarry hub.",
+                        correlation_id=corr,
+                    ),
+                    head_only=(method == "HEAD"),
+                )
+            if method not in ("HEAD", "POST"):
+                return await reply(
+                    405,
+                    _error_payload(
+                        "method_not_allowed",
+                        "Only HEAD and POST are supported on /api/v1/captures.",
+                        "Use HEAD for connection verification and POST for saving captures.",
+                        correlation_id=corr,
+                    ),
+                    extra=[(b"allow", b"HEAD, POST")],
+                )
+
+            key_id, auth_err = capture_auth.verify_authorization(
+                private, headers.get(b"authorization", b"")
+            )
+            if auth_err:
+                msg = (
+                    "This save key has been revoked."
+                    if auth_err == "auth_revoked"
+                    else "A valid save-only Bearer key is required."
+                )
+                rec = (
+                    "Issue a new save-only key on the hub and update the extension settings."
+                    if auth_err == "auth_revoked"
+                    else "Check the save-only key in RoleQuarry for Chrome settings."
+                )
+                return await reply(
+                    401,
+                    _error_payload(auth_err, msg, rec, correlation_id=corr),
+                    extra=[(b"x-rolequarry-error-code", auth_err.encode("ascii"))],
+                    head_only=(method == "HEAD"),
+                )
+
+            if method == "HEAD":
+                ready = await asyncio.to_thread(_check_capture_ready)
+                if not ready:
+                    return await reply(
+                        503,
+                        b"",
+                        extra=[
+                            (b"x-rolequarry-capture-protocol", str(capture_store.SCHEMA_VERSION).encode()),
+                            (b"x-rolequarry-capture-ready", b"false"),
+                            (b"x-rolequarry-error-code", b"storage_unavailable"),
+                        ],
+                        head_only=True,
+                    )
+                return await reply(
+                    204,
+                    b"",
+                    extra=[
+                        (b"x-rolequarry-capture-protocol", str(capture_store.SCHEMA_VERSION).encode()),
+                        (b"x-rolequarry-capture-ready", b"true"),
+                        (
+                            b"x-rolequarry-max-payload-bytes",
+                            str(capture_store.MAX_PAYLOAD_BYTES).encode(),
+                        ),
+                    ],
+                    head_only=True,
+                )
+
+            # POST /api/v1/captures
+            peer_ip = (scope.get("client") or ("",))[0]
+            allowed, retry_after = rate_limiter.allow(f"{key_id}:{peer_ip}")
+            if not allowed:
+                return await reply(
+                    429,
+                    _error_payload(
+                        "rate_limited",
+                        "Too many capture requests in a short period.",
+                        f"Wait {retry_after} seconds and retry manually.",
+                        retryable=True,
+                        correlation_id=corr,
+                    ),
+                    extra=[(b"retry-after", str(retry_after).encode("ascii"))],
+                )
+
+            content_type = headers.get(b"content-type", b"").decode("latin1").split(";", 1)[0].strip().lower()
+            if content_type != "application/json":
+                return await reply(
+                    415,
+                    _error_payload(
+                        "unsupported_media_type",
+                        "Content-Type must be application/json.",
+                        "Send capture requests with Content-Type: application/json.",
+                        correlation_id=corr,
+                    ),
+                )
+
+            raw_len = headers.get(b"content-length")
+            if raw_len:
+                try:
+                    if int(raw_len.decode("ascii")) > capture_store.MAX_PAYLOAD_BYTES:
+                        return await reply(
+                            413,
+                            _error_payload(
+                                "payload_too_large",
+                                f"Capture payload exceeds the {capture_store.MAX_PAYLOAD_BYTES} byte limit.",
+                                "Submit only the extracted job posting rather than the full page.",
+                                correlation_id=corr,
+                            ),
+                        )
+                except ValueError:
+                    return await reply(
+                        400,
+                        _error_payload(
+                            "invalid_request",
+                            "Malformed Content-Length header.",
+                            "Retry the request from the extension.",
+                            correlation_id=corr,
+                        ),
+                    )
+
+            try:
+                body = await _read_bounded_body(receive, capture_store.MAX_PAYLOAD_BYTES)
+                try:
+                    payload = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as exc:
+                    raise capture_store.CaptureError(
+                        400,
+                        "malformed_json",
+                        "Request body is not valid UTF-8 JSON.",
+                        "Retry saving the posting from RoleQuarry for Chrome.",
+                    ) from exc
+
+                idem_key = headers.get(b"idempotency-key", b"").decode("ascii", "replace").strip()
+                receipt = await asyncio.to_thread(
+                    capture_store.ingest_capture,
+                    path,
+                    payload,
+                    idempotency_key=idem_key,
+                    key_id=key_id,
+                    store_dir=store,
+                    private_dir=private,
+                    run_assessments="async",
+                )
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                print(
+                    json.dumps(
+                        {
+                            "event": "capture_commit",
+                            "correlation_id": receipt["correlation_id"],
+                            "result": receipt["result"],
+                            "version": receipt["version"],
+                            "assessment_state": receipt["assessment_state"],
+                            "duration_ms": elapsed_ms,
+                        },
+                        separators=(",", ":"),
+                    ),
+                    flush=True,
+                )
+                http_status = 201 if receipt["result"] == "saved" and not receipt.get("replayed") else 200
+                return await reply(http_status, receipt)
+            except capture_store.CaptureError as exc:
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                print(
+                    json.dumps(
+                        {
+                            "event": "capture_reject",
+                            "correlation_id": corr,
+                            "code": exc.code,
+                            "status": exc.status,
+                            "duration_ms": elapsed_ms,
+                        },
+                        separators=(",", ":"),
+                    ),
+                    flush=True,
+                )
+                return await reply(
+                    exc.status,
+                    _error_payload(exc.code, exc.message, exc.recovery, exc.retryable, corr),
+                )
+            except Exception as exc:
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                print(
+                    json.dumps(
+                        {
+                            "event": "capture_error",
+                            "correlation_id": corr,
+                            "error_type": type(exc).__name__,
+                            "duration_ms": elapsed_ms,
+                        },
+                        separators=(",", ":"),
+                    ),
+                    flush=True,
+                )
+                return await reply(
+                    503,
+                    _error_payload(
+                        "storage_unavailable",
+                        "Could not durably commit the capture right now.",
+                        "Verify the hub status and retry manually.",
+                        retryable=True,
+                        correlation_id=corr,
+                    ),
+                )
+
         if route.startswith(dossier.PREFIX):
             if connector is not None:
                 return await connector.handle(scope, headers, reply)
-            if route == dossier.PREFIX + "profiles" and scope["method"] == "GET":
+            if route == dossier.PREFIX + "profiles" and method == "GET":
                 return await reply(200, {"profiles": []})
             return await reply(404, {})
-        if scope["method"] != "GET":
+        if method != "GET":
             return await reply(405, {})
-        if route == "/":
+        if route == "/" or DEEP_LINK_RE.fullmatch(route):
             return await reply(
                 200,
                 html,
                 b"text/html; charset=utf-8",
-                [
-                    (
-                        b"content-security-policy",
-                        b"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
-                    )
-                ],
+                [(b"content-security-policy", HTML_CSP)],
             )
         if route.startswith("/data/"):
             return await explore(scope, receive, send)
@@ -320,12 +611,17 @@ def application():
     return app
 
 
-def serve_offline(directory, port):
+def serve_offline(directory, port, enable_captures=False, private_dir=None):
     """Run the viewer on loopback without contacting either working library."""
-    global local, store, path, state
+    global local, captures_enabled, store, private, path, state
     local = True
-    store = directory
-    path = directory / "history.sqlite"
+    captures_enabled = bool(enable_captures)
+    store = Path(directory)
+    if private_dir is not None:
+        private = Path(private_dir)
+    path = store / "history.sqlite"
+    if captures_enabled and path.is_file():
+        capture_store.ensure_migrated(path)
     state = "Offline"
     uvicorn.run(
         application(),
@@ -341,6 +637,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     os.environ["TZ"] = "America/New_York"
     time.tzset()
+    if path.is_file():
+        try:
+            capture_store.ensure_migrated(path)
+        except Exception as exc:
+            print("Startup migration note", type(exc).__name__, flush=True)
     threading.Thread(target=watch, daemon=True).start()
     uvicorn.run(
         application(),

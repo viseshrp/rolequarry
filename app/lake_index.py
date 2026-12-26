@@ -46,14 +46,73 @@ CREATE TABLE IF NOT EXISTS reviewed(number INTEGER REFERENCES assessments(number
 CREATE INDEX IF NOT EXISTS reviewed_job ON reviewed(job);
 CREATE INDEX IF NOT EXISTS provenance_job ON provenance(job);
 CREATE INDEX IF NOT EXISTS evidence_job ON evidence(job);
+CREATE TABLE IF NOT EXISTS capture_postings(
+ posting_id TEXT PRIMARY KEY, canonical_url TEXT NOT NULL, site TEXT NOT NULL DEFAULT '',
+ tenant TEXT NOT NULL DEFAULT '', external_job_id TEXT NOT NULL DEFAULT '',
+ requisition_id TEXT NOT NULL DEFAULT '', current_version INTEGER NOT NULL DEFAULT 0,
+ current_job_id INTEGER REFERENCES jobs(id), first_seen_at TEXT NOT NULL,
+ last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS capture_versions(
+ posting_id TEXT NOT NULL REFERENCES capture_postings(posting_id), version INTEGER NOT NULL,
+ job_id INTEGER NOT NULL REFERENCES jobs(id), content_sha TEXT NOT NULL,
+ captured_at TEXT NOT NULL, received_at TEXT NOT NULL, posted TEXT NOT NULL DEFAULT '',
+ closes TEXT NOT NULL DEFAULT '', is_closed INTEGER NOT NULL DEFAULT 0,
+ active_eligible INTEGER NOT NULL DEFAULT 0, eligibility_reason TEXT NOT NULL DEFAULT '',
+ request_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(posting_id, version));
+CREATE TABLE IF NOT EXISTS capture_observations(
+ id INTEGER PRIMARY KEY, posting_id TEXT NOT NULL REFERENCES capture_postings(posting_id),
+ version INTEGER NOT NULL, request_id TEXT NOT NULL, observed_url TEXT NOT NULL,
+ source_site TEXT NOT NULL DEFAULT '', captured_at TEXT NOT NULL, received_at TEXT NOT NULL,
+ outcome TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS capture_aliases(
+ alias_key TEXT PRIMARY KEY, posting_id TEXT NOT NULL REFERENCES capture_postings(posting_id),
+ source_url TEXT NOT NULL, source_site TEXT NOT NULL DEFAULT '', tenant TEXT NOT NULL DEFAULT '',
+ external_job_id TEXT NOT NULL DEFAULT '', requisition_id TEXT NOT NULL DEFAULT '',
+ evidence TEXT NOT NULL DEFAULT '', first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS capture_requests(
+ request_id TEXT PRIMARY KEY, payload_sha TEXT NOT NULL,
+ posting_id TEXT NOT NULL REFERENCES capture_postings(posting_id), version INTEGER NOT NULL,
+ result TEXT NOT NULL, detail_path TEXT NOT NULL, received_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS capture_profile_links(
+ posting_id TEXT NOT NULL REFERENCES capture_postings(posting_id), profile TEXT NOT NULL,
+ job_id INTEGER NOT NULL REFERENCES jobs(id), PRIMARY KEY(posting_id, profile));
+CREATE TABLE IF NOT EXISTS capture_assessments(
+ posting_id TEXT NOT NULL, version INTEGER NOT NULL, profile TEXT NOT NULL,
+ status TEXT NOT NULL, evaluator_version TEXT NOT NULL DEFAULT '',
+ fit_label TEXT NOT NULL DEFAULT '', score INTEGER, summary TEXT NOT NULL DEFAULT '',
+ details_json TEXT NOT NULL DEFAULT '{}', error_code TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ PRIMARY KEY(posting_id, version, profile),
+ FOREIGN KEY(posting_id, version) REFERENCES capture_versions(posting_id, version));
+CREATE INDEX IF NOT EXISTS idx_capture_postings_current_job ON capture_postings(current_job_id);
+CREATE INDEX IF NOT EXISTS idx_capture_versions_job ON capture_versions(job_id);
+CREATE INDEX IF NOT EXISTS idx_capture_versions_sha ON capture_versions(posting_id, content_sha);
+CREATE INDEX IF NOT EXISTS idx_capture_observations_posting ON capture_observations(posting_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_capture_aliases_posting ON capture_aliases(posting_id);
+CREATE INDEX IF NOT EXISTS idx_capture_aliases_url ON capture_aliases(source_url);
+CREATE INDEX IF NOT EXISTS idx_capture_profile_links_profile ON capture_profile_links(profile, job_id);
+CREATE INDEX IF NOT EXISTS idx_capture_profile_links_job ON capture_profile_links(job_id);
+CREATE INDEX IF NOT EXISTS idx_capture_assessments_status ON capture_assessments(status, updated_at);
 CREATE VIEW IF NOT EXISTS history AS SELECT id,person,layer,kind,category,title,employer,location,geography,
  source,url,posted,closes,checked,posting,record,label,has_body,digest FROM jobs;
-CREATE VIEW IF NOT EXISTS active AS SELECT * FROM history j WHERE layer='Library'
+CREATE VIEW IF NOT EXISTS active AS SELECT * FROM history j WHERE (
+ layer='Library'
  AND kind='Description' AND has_body=1 AND url LIKE 'https://%'
  AND posted BETWEEN date('now','localtime','-90 days') AND date('now','localtime')
  AND (closes='' OR closes>date('now','localtime'))
  AND j.id=(SELECT id FROM jobs k WHERE k.person=j.person AND k.posting=j.posting
- AND k.layer='Library' ORDER BY checked DESC,id DESC LIMIT 1);
+ AND k.layer='Library' ORDER BY checked DESC,id DESC LIMIT 1)
+) OR (
+ layer='Browser'
+ AND kind='Description' AND has_body=1 AND url LIKE 'https://%'
+ AND posted BETWEEN date('now','localtime','-90 days') AND date('now','localtime')
+ AND (closes='' OR closes>date('now','localtime'))
+ AND EXISTS (
+  SELECT 1 FROM capture_postings cp
+  JOIN capture_versions cv ON cv.posting_id=cp.posting_id AND cv.version=cp.current_version
+  WHERE cp.current_job_id=j.id AND cv.is_closed=0
+ )
+);
 """
 
 

@@ -234,6 +234,28 @@ def main():
     for verb in ("serve", "demo"):
         web = commands.add_parser(verb)
         web.add_argument("--port", type=int, default=18139)
+        if verb == "serve":
+            web.add_argument(
+                "--enable-captures",
+                action="store_true",
+                help="Enable authenticated POST/HEAD /api/v1/captures on loopback (test/dev use)",
+            )
+            web.add_argument(
+                "--private",
+                type=Path,
+                default=None,
+                help="Private directory containing extension-keys.json when --enable-captures is set",
+            )
+    commands.add_parser("migrate", help="Idempotently upgrade archive schema for browser captures")
+    rec = commands.add_parser(
+        "recover-assessments", help="Re-run failed or pending capture assessments from stored versions"
+    )
+    rec.add_argument("--private", type=Path, default=None)
+    rec.add_argument("--failed-only", action="store_true")
+    rep = commands.add_parser(
+        "replay-captures", help="Replay persisted browser captures from <store>/captures/captures.jsonl"
+    )
+    rep.add_argument("--private", type=Path, default=None)
     import research
 
     research.configure(
@@ -258,7 +280,29 @@ def main():
     if not (store / DB).is_file():
         p.error("Initialize the archive first with the init command")
     if args.command == "serve":
-        serve(store, args.port)
+        serve(
+            store,
+            args.port,
+            enable_captures=getattr(args, "enable_captures", False),
+            private_dir=getattr(args, "private", None),
+        )
+    elif args.command == "migrate":
+        import capture_store
+
+        capture_store.ensure_migrated(store / DB)
+        print("Migration complete")
+    elif args.command == "recover-assessments":
+        import capture_store
+
+        out = capture_store.recover_assessments(
+            store / DB, private_dir=args.private, include_pending=not args.failed_only
+        )
+        print(json.dumps({"recovered": out}, indent=2))
+    elif args.command == "replay-captures":
+        import capture_store
+
+        out = capture_store.replay_recovery_journal(store / DB, store, private_dir=args.private)
+        print(json.dumps(out, indent=2))
     elif args.command == "import-jsonl":
         print("Imported records", import_rows(store, args.profile, args.file, args.layer))
     elif args.command == "import-feed":
@@ -267,7 +311,7 @@ def main():
         print("Imported batches", lake.refresh(store, args.reader_directory))
 
 
-def serve(store, port):
+def serve(store, port, enable_captures=False, private_dir=None):
     if not 1 <= port <= 65535:
         raise ValueError("Port outside valid range")
     import time
@@ -278,7 +322,7 @@ def serve(store, port):
     import lake_web
 
     print(f"RoleQuarry is starting at http://127.0.0.1:{port}/", flush=True)
-    lake_web.serve_offline(store, port)
+    lake_web.serve_offline(store, port, enable_captures=enable_captures, private_dir=private_dir)
 
 
 if __name__ == "__main__":
