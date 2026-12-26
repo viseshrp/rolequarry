@@ -52,12 +52,37 @@ For LinkedIn, Glassdoor and Indeed, `python app/board_searches.py` generates a p
 
 [Daily research](docs/research.md#daily-research) adds evidence to every captured description, indexes the role family and skills, and builds a private brief for each profile. The same tools recover historical captures and verify portable reports.
 
+## RoleQuarry for Chrome
+
+The [Chrome extension](extension/README.md) saves signed-in or standalone job postings directly to your live RoleQuarry hub without copying text, choosing a profile, or touching the job board's own Save/Apply buttons.
+
+- **One click** on the pinned toolbar icon saves the currently selected posting (full plain text, sanitized HTML, links, provenance, version history, and independent assessments for both configured profiles).
+- **Right-click → Save All jobs on this page** captures each distinct job on the current results page in a bounded, cancellable run.
+- **Live-only:** nothing is queued offline or retried automatically in the background.
+- **Wire contract & receiver:** see [docs/capture-contract.md](docs/capture-contract.md). Enable the save-only receiver with `python app/quarry.py serve --enable-captures --private /path/to/private` and manage revocable installation keys with `python app/capture_auth.py --private /path/to/private issue|list|rotate|revoke`.
+- **Migrations & recovery:** run `python app/quarry.py migrate`, `python app/quarry.py recover-assessments`, or `python app/quarry.py replay-captures` against your store directory.
+
+Install from the packaged release ZIP on the GitHub Releases page, or build locally from [`extension/`](extension/README.md).
+
 ## Development
 
 ```sh
 python -m pip install -r requirements-worker.txt
 python -m unittest discover -s tests
 docker compose --profile crawl config --quiet
+```
+
+For the Chrome extension:
+
+```sh
+cd extension
+pnpm install --frozen-lockfile
+pnpm build
+pnpm quality
+pnpm smoke
+pnpm test
+pnpm test:e2e
+pnpm package
 ```
 
 The tests use temporary databases and disposable local HTTPS servers. They require OpenSSL with `req -addext` support. No personal account, real posting or third-party crawl is needed.

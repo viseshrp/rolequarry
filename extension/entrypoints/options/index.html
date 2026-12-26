@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="manifest.open_in_tab" content="true">
+	<title>RoleQuarry for Chrome — Settings</title>
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<main class="container">
+		<header class="page-header">
+			<div class="brand">
+				<img src="/icon/48.png" alt="" width="36" height="36">
+				<div>
+					<h1>RoleQuarry for Chrome</h1>
+					<p class="subtitle">Connect this browser to your private RoleQuarry hub.</p>
+				</div>
+			</div>
+		</header>
+
+		<section class="card" aria-labelledby="setup-heading">
+			<h2 id="setup-heading">Hub connection</h2>
+			<p class="intro">
+				RoleQuarry for Chrome sends postings directly to your live hub while reachable on your private network.
+				Nothing is cached offline or queued in the background. After saving settings, return to your job posting tab
+				and click the RoleQuarry toolbar icon once to capture it.
+			</p>
+
+			<div id="connection-summary" class="summary-banner" hidden>
+				<div>
+					<strong>Connected hub:</strong> <span id="configured-url"></span>
+					<div class="hint" id="configured-at"></div>
+				</div>
+				<div class="summary-actions">
+					<button type="button" id="replace-key-btn" class="btn-secondary">Replace Key</button>
+					<button type="button" id="forget-btn" class="btn-danger">Forget Connection</button>
+				</div>
+			</div>
+
+			<form id="settings-form" novalidate aria-labelledby="setup-heading">
+				<div class="field">
+					<label for="hub-url">Hub URL <span aria-hidden="true">*</span></label>
+					<input
+						id="hub-url"
+						name="hubUrl"
+						type="url"
+						required
+						autocomplete="off"
+						autocorrect="off"
+						autocapitalize="none"
+						spellcheck="false"
+						enterkeyhint="next"
+						placeholder="https://hub.example.org:8139"
+						aria-describedby="hub-url-help hub-url-error"
+					>
+					<span id="hub-url-help" class="hint">
+						Use your hub's HTTPS root URL (no /api/v1/captures suffix). Plain HTTP is allowed only for 127.0.0.1 or localhost tests.
+					</span>
+					<span id="hub-url-error" class="field-error" role="alert" hidden></span>
+				</div>
+
+				<div class="field">
+					<div class="label-row">
+						<label for="api-key">Save-only key <span aria-hidden="true">*</span></label>
+						<button
+							type="button"
+							id="toggle-key-btn"
+							class="btn-link"
+							aria-pressed="false"
+							aria-label="Show save-only key"
+						>Show key</button>
+					</div>
+					<input
+						id="api-key"
+						name="apiKey"
+						type="password"
+						required
+						minlength="16"
+						autocomplete="off"
+						autocorrect="off"
+						autocapitalize="none"
+						spellcheck="false"
+						enterkeyhint="done"
+						placeholder="rqk_..."
+						aria-describedby="api-key-help api-key-error"
+					>
+					<span id="api-key-help" class="hint">
+						Stored locally in trusted extension storage only (not synced across Chrome profiles and never exposed to web pages).
+						Changing the hub origin requires entering a fresh save-only key for the new destination.
+					</span>
+					<span id="api-key-error" class="field-error" role="alert" hidden></span>
+				</div>
+
+				<div class="actions">
+					<button type="button" id="test-btn" class="btn-secondary">Test Connection</button>
+					<button type="submit" id="save-btn" class="btn-primary">Save Settings</button>
+				</div>
+
+				<div id="status-box" class="status-box" role="status" aria-live="polite" hidden></div>
+			</form>
+		</section>
+
+		<section class="card" aria-labelledby="usage-heading">
+			<h2 id="usage-heading">How to capture jobs</h2>
+			<ol class="steps">
+				<li><strong>Single job:</strong> Open any supported job posting or select one card in a split-pane results page, then click the pinned RoleQuarry toolbar icon once.</li>
+				<li><strong>Save All:</strong> Right-click the toolbar icon on a search results page and choose <strong>Save All jobs on this page</strong>.</li>
+				<li><strong>Private by default:</strong> RoleQuarry requests host permission only for your configured hub origin and reads a page only when you trigger a save.</li>
+			</ol>
+		</section>
+	</main>
+	<script type="module" src="./index.ts"></script>
+</body>
+</html>

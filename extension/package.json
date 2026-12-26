@@ -1,0 +1,38 @@
+{
+  "name": "rolequarry-extension",
+  "description": "Save complete job postings from Chrome directly to your self-hosted RoleQuarry hub.",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "build:e2e": "wxt build -c tests/e2e/wxt.e2e.config.ts",
+    "zip": "wxt zip",
+    "compile": "tsc --noEmit",
+    "lint": "biome lint .",
+    "format": "biome format . --write",
+    "icons:generate": "node scripts/generate-icons.mjs",
+    "quality": "pnpm compile && pnpm lint",
+    "smoke": "node scripts/smoke.mjs",
+    "package": "pnpm zip",
+    "postinstall": "wxt prepare",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "test:e2e": "pnpm build && pnpm build:e2e && playwright test"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.6"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "^1.66.0",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.2.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
