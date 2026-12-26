@@ -254,10 +254,11 @@ describe("targeted branch coverage across controller, hub client, options, stora
 		const permCtrl = new CaptureController({
 			hubDeps: { hasOriginPermission: async () => true, fetchImpl: vi.fn(async () => headOk()) },
 			pacingMs: 0,
+			permissionTimeoutMs: 30,
 		});
 		const permSum = await permCtrl.handleSaveAll({ id: 30, url: "https://boards.greenhouse.io/acme" } as chrome.tabs.Tab);
-		expect(permSum?.stopReason).toContain("Permission denied");
-		expect(permSum?.unattempted).toBe(1);
+		expect(permSum?.stopReason).toContain("Cancelled at host permission prompt");
+		expect(permSum?.unattempted).toBe(2);
 
 		// 429 Retry-After stops batch
 		mock.permissions.contains.mockResolvedValue(true);

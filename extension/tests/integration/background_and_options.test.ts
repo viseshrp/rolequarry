@@ -143,7 +143,7 @@ describe("CaptureController single save, Save All, interruption, and toast", () 
 		await new Promise((r) => setTimeout(r, 10));
 		expect(mock.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 7, text: "" });
 
-		// Runtime message security checks: foreign sender ignored, valid grant triggers permissions.request synchronously
+		// Runtime message security checks: foreign sender ignored, arbitrary origin message rejected, unknown token rejected
 		const sendResp = vi.fn();
 		expect(ctrl.handleRuntimeMessage({ type: "RQ_OPEN_OPTIONS" }, { id: "evil-ext" }, sendResp)).toBe(false);
 		expect(
@@ -152,10 +152,14 @@ describe("CaptureController single save, Save All, interruption, and toast", () 
 				{ id: mock.runtime.id },
 				sendResp,
 			),
-		).toBe(true);
-		expect(mock.permissions.request).toHaveBeenCalledWith({
-			origins: ["https://boards.greenhouse.io/*"],
-		});
+		).toBe(false);
+		expect(mock.permissions.request).not.toHaveBeenCalled();
+		ctrl.handleRuntimeMessage(
+			{ type: "RQ_GET_PERMISSION_REQUEST", token: "unknown-token" },
+			{ id: mock.runtime.id, url: mock.runtime.getURL("permission.html") },
+			sendResp,
+		);
+		expect(sendResp).toHaveBeenLastCalledWith({ ok: false, expired: true });
 	});
 
 	it("aborts Save All with zero tabs opened when hub is offline, and handles 19-of-25 interruption cleanly", async () => {
@@ -300,6 +304,44 @@ describe("Options page setup, Test Connection, Replace Key, origin change, and F
 		resolve(process.cwd(), "entrypoints/options/index.html"),
 		"utf8",
 	);
+
+	it("imports only bounded, save-only credentials without submitting the file or crossing origins", async () => {
+		createMockChrome();
+		document.documentElement.innerHTML = optionsHtml;
+		const grant = vi.fn(async () => false);
+		await initOptionsPage(document, { requestPermission: grant }).refresh();
+		const key = document.getElementById("api-key") as HTMLInputElement;
+		const file = document.getElementById("key-file") as HTMLInputElement;
+		const input = document.getElementById("hub-url") as HTMLInputElement;
+		const base = "https://hub.example.org:8139";
+		const value = `rqk_${"0".repeat(16)}_${"q".repeat(40)}`;
+		const issued = { scope: "capture:write", key: value, origin: base };
+		const sendFile = async (item: unknown, size = 200) => {
+			const files = item ? [{ size, text: async () => JSON.stringify(item) }] : [];
+			Object.defineProperty(file, "files", { value: files, configurable: true });
+			file.dispatchEvent(new Event("change"));
+			await Promise.resolve();
+		};
+		await sendFile(null);
+		await sendFile(issued);
+		input.value = base;
+		await sendFile(issued, 4097);
+		await sendFile({ ...issued, scope: "reader" });
+		await sendFile({ ...issued, origin: "https://other.example" });
+		await sendFile({ ...issued, key: "invalid" });
+		expect(key.value).toBe("");
+		document.getElementById("toggle-key-btn")?.click();
+		await sendFile(issued);
+		expect(key.type).toBe("password");
+		expect(key.value).toBe(value);
+		expect(document.body.textContent).not.toContain(value);
+		input.value = "https://other.example";
+		document.getElementById("test-btn")?.click();
+		expect(grant).not.toHaveBeenCalled();
+		input.value = base;
+		document.getElementById("test-btn")?.click();
+		expect(grant).toHaveBeenCalledTimes(1);
+	});
 
 	it("verifies connection without saving, saves settings, forces fresh key on origin change, and forgets cleanly", async () => {
 		const { mock } = createMockChrome();

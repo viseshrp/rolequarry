@@ -182,4 +182,32 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .steps { margin: 8px 0 0; padding-left: 20px; }
 .steps li { margin: 8px 0; }
+.origin-list {
+	list-style: none;
+	margin: 12px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.origin-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg);
+}
+.origin-item code {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+}
+.origin-item button {
+	min-height: 36px;
+	padding: 6px 12px;
+	font-size: 0.875rem;
+}
 [hidden] { display: none !important; }

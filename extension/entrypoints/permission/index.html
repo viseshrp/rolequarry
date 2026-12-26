@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>RoleQuarry for Chrome — Site Access Request</title>
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<main class="container">
+		<header class="page-header">
+			<div class="brand">
+				<img src="/icon/48.png" alt="" width="36" height="36">
+				<div>
+					<h1>RoleQuarry for Chrome</h1>
+					<p class="subtitle">Explicit optional site access request</p>
+				</div>
+			</div>
+		</header>
+
+		<section id="request-card" class="card" aria-labelledby="perm-heading" hidden>
+			<h2 id="perm-heading">Grant temporary access to read job details</h2>
+			<p id="perm-reason" class="intro"></p>
+
+			<dl class="meta-grid">
+				<div>
+					<dt>Destination host</dt>
+					<dd id="perm-host" class="mono"></dd>
+				</div>
+				<div>
+					<dt>Permission pattern</dt>
+					<dd id="perm-origin" class="mono"></dd>
+				</div>
+				<div>
+					<dt>Originating page</dt>
+					<dd id="perm-source" class="mono"></dd>
+				</div>
+				<div id="perm-job-row" hidden>
+					<dt>Job posting</dt>
+					<dd id="perm-job-title"></dd>
+				</div>
+			</dl>
+
+			<p class="privacy-note">
+				This optional site permission is separate from your RoleQuarry hub connection.
+				RoleQuarry reads only the selected job posting and never shares your hub key with job websites.
+				You can remove optional site permissions at any time from Settings.
+			</p>
+
+			<div class="actions">
+				<button type="button" id="grant-btn" class="btn-primary">Grant access and continue</button>
+				<button type="button" id="skip-btn" class="btn-secondary">Skip this host</button>
+				<a id="direct-link" class="btn-link-button" target="_blank" rel="noopener noreferrer" hidden>Open direct job link ↗</a>
+				<button type="button" id="cancel-btn" class="btn-danger">Cancel</button>
+			</div>
+
+			<div id="status-box" class="status-box" role="status" aria-live="polite" hidden></div>
+		</section>
+
+		<section id="expired-card" class="card" aria-labelledby="expired-heading" hidden>
+			<h2 id="expired-heading">Request no longer active</h2>
+			<p id="expired-detail" class="intro">
+				The active save operation ended or Chrome paused the background worker before this permission prompt was completed.
+				Return to your job posting tab and trigger the save again manually.
+			</p>
+			<div class="actions">
+				<button type="button" id="close-btn" class="btn-secondary">Close tab</button>
+			</div>
+		</section>
+	</main>
+	<script type="module" src="./index.ts"></script>
+</body>
+</html>

@@ -11,10 +11,15 @@ import type { BadgeState } from "./contract";
 export const TOAST_HOST_ID = "rolequarry-chrome-status-host";
 
 export interface ToastAction {
-	id: "open_hub" | "open_options" | "cancel_batch" | "grant_origin";
+	id:
+		| "open_hub"
+		| "open_direct_link"
+		| "open_options"
+		| "cancel_batch"
+		| "open_permission_prompt";
 	label: string;
 	href?: string;
-	origin?: string;
+	token?: string;
 }
 
 export interface ToastState {
@@ -227,9 +232,13 @@ export function renderPageToast(
 		const row = doc.createElement("div");
 		row.className = "rq-actions";
 		for (const action of state.actions) {
-			if (action.id === "open_hub" && action.href) {
+			if (
+				(action.id === "open_hub" || action.id === "open_direct_link") &&
+				action.href
+			) {
 				const link = doc.createElement("a");
-				link.className = "rq-link primary";
+				link.className =
+					action.id === "open_hub" ? "rq-link primary" : "rq-link";
 				link.href = action.href;
 				link.target = "_blank";
 				link.rel = "noopener noreferrer";
@@ -239,7 +248,7 @@ export function renderPageToast(
 				const btn = doc.createElement("button");
 				btn.type = "button";
 				btn.className =
-					action.id === "grant_origin" || action.id === "open_options"
+					action.id === "open_permission_prompt" || action.id === "open_options"
 						? "rq-btn primary"
 						: "rq-btn";
 				btn.textContent = action.label;

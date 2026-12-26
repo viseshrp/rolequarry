@@ -35,7 +35,7 @@ export function createMockChrome() {
 			onMessage: makeEvent<
 				(msg: unknown, sender: chrome.runtime.MessageSender, sendResponse: (r?: unknown) => void) => boolean | undefined
 			>(),
-			sendMessage: vi.fn(async (_tabId?: number, _msg?: unknown): Promise<unknown> => ({ ok: true })),
+			sendMessage: vi.fn(async (_tabId?: number, _msg?: unknown, _opts?: unknown): Promise<unknown> => ({ ok: true })),
 		},
 		storage: {
 			local: {
@@ -70,6 +70,10 @@ export function createMockChrome() {
 				for (const o of req.origins ?? []) grantedOrigins.delete(o);
 				return true;
 			}),
+			getAll: vi.fn(async () => ({
+				permissions: ["activeTab", "scripting", "contextMenus", "storage"],
+				origins: Array.from(grantedOrigins),
+			})),
 		},
 		action: {
 			setBadgeText: vi.fn(async () => {}),
@@ -88,22 +92,37 @@ export function createMockChrome() {
 			onClicked: makeEvent<(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => void>(),
 		},
 		scripting: {
-			executeScript: vi.fn(async () => []),
+			executeScript: vi.fn(async (_injection?: unknown): Promise<unknown[]> => []),
 		},
 		tabs: {
 			create: vi.fn(async (props: chrome.tabs.CreateProperties) => {
 				const id = nextTabId++;
-				const t = { id, url: props.url, active: Boolean(props.active) } as chrome.tabs.Tab;
+				const t = { id, url: props.url, active: Boolean(props.active), status: "loading" } as chrome.tabs.Tab;
 				tabs.push(t);
-				setTimeout(() => onUpdated.emit(id, { status: "complete" }), 5);
+				setTimeout(() => {
+					t.status = "complete";
+					onUpdated.emit(id, { status: "complete" });
+				}, 5);
 				return t;
+			}),
+			get: vi.fn(async (id: number) => {
+				const found = tabs.find((t) => t.id === id);
+				if (!found) {
+					return { id, status: "complete", url: "" } as chrome.tabs.Tab;
+				}
+				return found;
+			}),
+			update: vi.fn(async (id: number, props: chrome.tabs.UpdateProperties) => {
+				const found = tabs.find((t) => t.id === id);
+				if (found && props.active !== undefined) found.active = props.active;
+				return found ?? ({ id } as chrome.tabs.Tab);
 			}),
 			remove: vi.fn(async (id: number) => {
 				const idx = tabs.findIndex((t) => t.id === id);
 				if (idx >= 0) tabs.splice(idx, 1);
 				onRemoved.emit(id);
 			}),
-			sendMessage: vi.fn(async (_tabId?: number, _msg?: unknown): Promise<unknown> => ({ ok: true })),
+			sendMessage: vi.fn(async (_tabId?: number, _msg?: unknown, _opts?: unknown): Promise<unknown> => ({ ok: true })),
 			onUpdated,
 			onRemoved,
 		},

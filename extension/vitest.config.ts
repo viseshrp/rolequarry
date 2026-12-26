@@ -22,6 +22,7 @@ export default defineConfig({
 				// Thin WXT bootstrap wrappers whose runtime hooks are exercised in Playwright E2E.
 				"entrypoints/background/index.ts",
 				"entrypoints/options/index.ts",
+				"entrypoints/permission/index.ts",
 				"entrypoints/capture.ts",
 			],
 		},

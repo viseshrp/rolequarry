@@ -4,7 +4,7 @@
  */
 
 import {
-	enumerateResultsPage,
+	enumerateResultsIncrementally,
 	runExtractionPipeline,
 	selectCardAndExtract,
 } from "./shared/extract/pipeline";
@@ -20,28 +20,6 @@ declare global {
 		__RQ_CAPTURE_READY__?: boolean;
 		__RQ_LAST_URL__?: string;
 	}
-}
-
-async function scrollFiniteResultsList(doc: Document): Promise<void> {
-	const container =
-		doc.querySelector<HTMLElement>(
-			".jobs-search-results-list, .scaffold-layout__list, [data-testid='job-results-list']",
-		) ?? null;
-	if (!container || container.scrollHeight <= container.clientHeight + 20) {
-		return;
-	}
-	const originalTop = container.scrollTop;
-	const maxSteps = 12;
-	const step = Math.max(container.clientHeight * 0.85, 320);
-	for (let i = 0; i < maxSteps; i += 1) {
-		const nextTop = Math.min(container.scrollHeight, (i + 1) * step);
-		container.scrollTop = nextTop;
-		await new Promise((r) => setTimeout(r, 90));
-		if (nextTop + container.clientHeight >= container.scrollHeight) {
-			break;
-		}
-	}
-	container.scrollTop = originalTop;
 }
 
 export default defineUnlistedScript(() => {
@@ -66,7 +44,11 @@ export default defineUnlistedScript(() => {
 		if (sender.id !== chrome.runtime.id) {
 			return false;
 		}
-		if (!message || typeof message !== "object" || typeof message.type !== "string") {
+		if (
+			!message ||
+			typeof message !== "object" ||
+			typeof message.type !== "string"
+		) {
 			return false;
 		}
 
@@ -83,7 +65,8 @@ export default defineUnlistedScript(() => {
 
 		if (message.type === "RQ_SHOW_TOAST") {
 			const toastState = message.state as ToastState;
-			const operationId = typeof message.operationId === "string" ? message.operationId : "";
+			const operationId =
+				typeof message.operationId === "string" ? message.operationId : "";
 			window.__RQ_LAST_URL__ = window.location.href;
 			renderPageToast(toastState, (action: ToastAction) => {
 				if (action.id === "cancel_batch") {
@@ -93,11 +76,10 @@ export default defineUnlistedScript(() => {
 					});
 				} else if (action.id === "open_options") {
 					void chrome.runtime.sendMessage({ type: "RQ_OPEN_OPTIONS" });
-				} else if (action.id === "grant_origin" && action.origin) {
+				} else if (action.id === "open_permission_prompt" && action.token) {
 					void chrome.runtime.sendMessage({
-						type: "RQ_GRANT_ORIGIN_RETRY",
-						origin: action.origin,
-						operationId,
+						type: "RQ_OPEN_PERMISSION_PROMPT",
+						token: action.token,
 					});
 				}
 			});
@@ -108,12 +90,20 @@ export default defineUnlistedScript(() => {
 		if (message.type === "RQ_EXTRACT_CURRENT") {
 			(async () => {
 				try {
-					const result = await runExtractionPipeline(document, window.location.href, {
-						expectedJobId:
-							typeof message.expectedJobId === "string"
-								? message.expectedJobId
-								: undefined,
-					});
+					const result = await runExtractionPipeline(
+						document,
+						window.location.href,
+						{
+							expectedJobId:
+								typeof message.expectedJobId === "string"
+									? message.expectedJobId
+									: undefined,
+							parentUrl:
+								typeof message.parentUrl === "string"
+									? message.parentUrl
+									: undefined,
+						},
+					);
 					sendResponse(result);
 				} catch (err) {
 					sendResponse({
@@ -124,7 +114,9 @@ export default defineUnlistedScript(() => {
 							confidence: "low",
 							checkpoint: "none",
 							missingFields: ["page extraction"],
-							warnings: [err instanceof Error ? err.message : "Extraction error"],
+							warnings: [
+								err instanceof Error ? err.message : "Extraction error",
+							],
 							failureReason: "Could not read job details from this page.",
 							nextAction: "Reload the posting page and try again.",
 						},
@@ -136,8 +128,10 @@ export default defineUnlistedScript(() => {
 
 		if (message.type === "RQ_ENUMERATE_RESULTS") {
 			(async () => {
-				await scrollFiniteResultsList(document);
-				const enumeration = enumerateResultsPage(document, window.location.href);
+				const enumeration = await enumerateResultsIncrementally(
+					document,
+					window.location.href,
+				);
 				sendResponse(enumeration);
 			})();
 			return true;

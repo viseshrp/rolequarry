@@ -94,6 +94,7 @@ describe("CaptureController edge cases, temp tabs, cancellation, and error paths
 		const ctrl = new CaptureController({
 			hubDeps: { fetchImpl: vi.fn(), hasOriginPermission: async () => true },
 			pacingMs: 0,
+			permissionTimeoutMs: 30,
 		});
 		await ctrl.handleActionClick({ id: 2, url: "chrome://settings" } as chrome.tabs.Tab);
 		expect(mock.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 2, text: "?" });
@@ -122,7 +123,7 @@ describe("CaptureController edge cases, temp tabs, cancellation, and error paths
 		});
 		await ctrl.handleActionClick({ id: 3, url: "https://acme.example.org/careers" } as chrome.tabs.Tab);
 		expect(mock.scripting.executeScript).toHaveBeenCalled();
-		expect(mock.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 3, text: "?" });
+		expect(mock.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 3, text: "INC" });
 
 		// Updated, already_saved (history-only), unconfirmed, 401 rejected, and unexpected throw
 		const payload = samplePayload("9002");

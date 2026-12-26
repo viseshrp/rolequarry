@@ -96,7 +96,7 @@ describe("toast labels, dismiss, ariaNotify, and auto-dismiss pause on focus", (
 				jobKey: "linkedin:1",
 				actions: [
 					{ id: "open_options", label: "Open Settings" },
-					{ id: "grant_origin", label: "Grant", origin: "https://boards.greenhouse.io/*" },
+					{ id: "open_permission_prompt", label: "Grant", token: "tok-1" },
 				],
 			},
 			(a) => actions.push(a.id),
@@ -111,7 +111,7 @@ describe("toast labels, dismiss, ariaNotify, and auto-dismiss pause on focus", (
 		const btns = host.shadowRoot?.querySelectorAll<HTMLButtonElement>("button.rq-btn") ?? [];
 		btns[0]?.click();
 		btns[1]?.click();
-		expect(actions).toEqual(["open_options", "grant_origin"]);
+		expect(actions).toEqual(["open_options", "open_permission_prompt"]);
 
 		const closeBtn = host.shadowRoot?.querySelector<HTMLButtonElement>("button.rq-close");
 		closeBtn?.click();

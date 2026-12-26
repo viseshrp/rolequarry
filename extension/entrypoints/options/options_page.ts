@@ -13,6 +13,8 @@ import {
 export interface OptionsDeps {
 	hubDeps?: HubClientDeps;
 	requestPermission?: (originPattern: string) => Promise<boolean>;
+	getGrantedOrigins?: () => Promise<string[]>;
+	removeOriginPermission?: (originPattern: string) => Promise<boolean>;
 }
 
 function defaultRequestPermission(originPattern: string): Promise<boolean> {
@@ -20,6 +22,23 @@ function defaultRequestPermission(originPattern: string): Promise<boolean> {
 		return Promise.resolve(true);
 	}
 	return chrome.permissions.request({ origins: [originPattern] });
+}
+
+async function defaultGetGrantedOrigins(): Promise<string[]> {
+	if (typeof chrome?.permissions?.getAll !== "function") {
+		return [];
+	}
+	const perms = await chrome.permissions.getAll();
+	return [...(perms?.origins ?? [])];
+}
+
+async function defaultRemoveOriginPermission(
+	originPattern: string,
+): Promise<boolean> {
+	if (typeof chrome?.permissions?.remove !== "function") {
+		return false;
+	}
+	return chrome.permissions.remove({ origins: [originPattern] });
 }
 
 export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
@@ -39,11 +58,18 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 	const summaryBanner = doc.getElementById("connection-summary") as HTMLElement;
 	const configuredUrlEl = doc.getElementById("configured-url") as HTMLElement;
 	const configuredAtEl = doc.getElementById("configured-at") as HTMLElement;
+	const optionalListEl = doc.getElementById("optional-origins-list") as HTMLElement | null;
+	const optionalEmptyEl = doc.getElementById("optional-origins-empty") as HTMLElement | null;
+	const sitePermsStatus = doc.getElementById("site-perms-status") as HTMLElement | null;
 
 	let savedOrigin: string | null = null;
+	let savedHubPattern: string | null = null;
 	let savedKeyMask = "";
+	let importedOrigin: string | null = null;
 	let keyDirty = false;
 	const requestPerm = deps.requestPermission ?? defaultRequestPermission;
+	const getGranted = deps.getGrantedOrigins ?? defaultGetGrantedOrigins;
+	const removePerm = deps.removeOriginPermission ?? defaultRemoveOriginPermission;
 
 	function setFieldError(input: HTMLInputElement, errEl: HTMLElement, message: string): void {
 		if (message) {
@@ -90,11 +116,58 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 		return raw;
 	}
 
+	async function refreshOptionalPermissions(): Promise<void> {
+		if (!optionalListEl || !optionalEmptyEl) return;
+		const allOrigins = await getGranted();
+		const jobOrigins = allOrigins
+			.filter((o) => o && o !== savedHubPattern)
+			.sort();
+		optionalListEl.textContent = "";
+		if (jobOrigins.length === 0) {
+			optionalListEl.hidden = true;
+			optionalEmptyEl.hidden = false;
+			return;
+		}
+		optionalEmptyEl.hidden = true;
+		optionalListEl.hidden = false;
+		for (const originPattern of jobOrigins) {
+			const li = doc.createElement("li");
+			li.className = "origin-item";
+			const code = doc.createElement("code");
+			code.textContent = originPattern;
+			const btn = doc.createElement("button");
+			btn.type = "button";
+			btn.className = "btn-secondary";
+			btn.textContent = "Remove";
+			btn.setAttribute("aria-label", `Remove site permission for ${originPattern}`);
+			btn.addEventListener("click", async () => {
+				btn.disabled = true;
+				try {
+					const removed = await removePerm(originPattern);
+					if (sitePermsStatus) {
+						sitePermsStatus.dataset.tone = removed ? "ok" : "warn";
+						sitePermsStatus.textContent = removed
+							? `Removed optional site permission for ${originPattern}.`
+							: `Permission for ${originPattern} could not be removed (it may be required by the build).`;
+						sitePermsStatus.hidden = false;
+					}
+					await refreshOptionalPermissions();
+				} finally {
+					btn.disabled = false;
+				}
+			});
+			li.append(code, btn);
+			optionalListEl.append(li);
+		}
+	}
+
 	async function refresh(): Promise<void> {
 		const existing = await loadSettings();
+		importedOrigin = null;
 		if (existing) {
 			const parsed = parseHubConfigUrl(existing.hubUrl);
 			savedOrigin = parsed.ok ? parsed.origin : null;
+			savedHubPattern = parsed.ok ? parsed.permissionPattern : null;
 			savedKeyMask = existing.apiKey;
 			urlInput.value = existing.hubUrl;
 			keyInput.value = existing.apiKey;
@@ -106,10 +179,12 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 			summaryBanner.hidden = false;
 		} else {
 			savedOrigin = null;
+			savedHubPattern = null;
 			savedKeyMask = "";
 			keyDirty = false;
 			summaryBanner.hidden = true;
 		}
+		await refreshOptionalPermissions();
 	}
 
 	urlInput.addEventListener("blur", () => {
@@ -130,8 +205,32 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 	});
 
 	keyInput.addEventListener("input", () => {
+		importedOrigin = null;
 		keyDirty = true;
 		setFieldError(keyInput, keyError, "");
+	});
+	const keyFile = doc.querySelector<HTMLInputElement>("#key-file");
+	keyFile?.addEventListener("change", async () => {
+		const file = keyFile.files?.[0];
+		keyFile.value = "";
+		if (!file) return;
+		const destination = validateUrlField();
+		if (!destination.ok) return;
+		try {
+			if (file.size > 4096) throw new Error();
+			const issued = JSON.parse(await file.text());
+			if (issued?.scope !== "capture:write" || typeof issued.key !== "string" ||
+				!/^rqk_[0-9a-f]{16}_[A-Za-z0-9_-]{32,128}$/.test(issued.key) ||
+				(issued.origin !== undefined && issued.origin !== destination.origin)) throw new Error();
+			if (keyInput.type === "text") toggleKeyBtn.click();
+			keyInput.value = issued.key;
+			importedOrigin = destination.origin;
+			keyDirty = true;
+			setFieldError(keyInput, keyError, "");
+			showStatus("ok", "Key loaded locally. Test the connection before saving settings.");
+		} catch {
+			showStatus("err", "Choose a valid save-only JSON key for this hub.");
+		}
 	});
 	keyInput.addEventListener("blur", () => {
 		if (keyInput.value.trim()) validateKeyField(false);
@@ -149,6 +248,7 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 	});
 
 	replaceKeyBtn.addEventListener("click", () => {
+		importedOrigin = null;
 		keyInput.value = "";
 		keyDirty = true;
 		setFieldError(keyInput, keyError, "");
@@ -160,8 +260,10 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 		forgetBtn.disabled = true;
 		try {
 			const oldOrigin = await forgetSettings();
+			importedOrigin = null;
 			await removeObsoleteOriginPermission(oldOrigin, null);
 			savedOrigin = null;
+			savedHubPattern = null;
 			savedKeyMask = "";
 			urlInput.value = "";
 			keyInput.value = "";
@@ -169,6 +271,7 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 			summaryBanner.hidden = true;
 			setFieldError(urlInput, urlError, "");
 			setFieldError(keyInput, keyError, "");
+			await refreshOptionalPermissions();
 			showStatus("ok", "Connection forgotten and stored save-only key removed.");
 		} finally {
 			forgetBtn.disabled = false;
@@ -182,6 +285,10 @@ export function initOptionsPage(doc: Document, deps: OptionsDeps = {}): {
 			return;
 		}
 		const originChanged = originsDiffer(savedOrigin, parsed.normalizedUrl);
+		if (importedOrigin && importedOrigin !== parsed.origin) {
+			setFieldError(keyInput, keyError, "Import a fresh key for this hub.");
+			return;
+		}
 		if (originChanged && !keyDirty && keyInput.value === savedKeyMask) {
 			keyInput.value = "";
 			validateKeyField(true);

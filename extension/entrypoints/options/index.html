@@ -90,6 +90,12 @@
 						Changing the hub origin requires entering a fresh save-only key for the new destination.
 					</span>
 					<span id="api-key-error" class="field-error" role="alert" hidden></span>
+					<details>
+						<summary>Import a save-only key from a local file</summary>
+						<label for="key-file">Choose the JSON file created by the hub’s issue command</label>
+						<input id="key-file" type="file" accept=".json,application/json">
+						<p class="hint">Enter the hub URL first. Only the key is read into the masked field. Delete the temporary file after pairing.</p>
+					</details>
 				</div>
 
 				<div class="actions">
@@ -99,6 +105,19 @@
 
 				<div id="status-box" class="status-box" role="status" aria-live="polite" hidden></div>
 			</form>
+		</section>
+
+		<section class="card" aria-labelledby="site-perms-heading">
+			<h2 id="site-perms-heading">Optional job-site permissions</h2>
+			<p class="intro">
+				Job-site permissions are requested only when Save All needs to open a detail tab on another host
+				or when a posting is embedded inside a cross-origin frame. Your RoleQuarry hub permission is managed separately above.
+			</p>
+			<p id="optional-origins-empty" class="hint">
+				No optional job-site permissions are currently granted.
+			</p>
+			<ul id="optional-origins-list" class="origin-list" hidden></ul>
+			<div id="site-perms-status" class="status-box" role="status" aria-live="polite" hidden></div>
 		</section>
 
 		<section class="card" aria-labelledby="usage-heading">
