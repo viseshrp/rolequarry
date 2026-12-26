@@ -14,5 +14,6 @@ If the network drops or times out while uploading, Chrome reports **Unconfirmed*
 ## Incomplete or No job found
 
 - **Split-pane search pages:** Click a specific job card first and wait for its right-hand description panel to finish rendering, or right-click the toolbar icon and choose **Save All**.
-- **Cross-origin embedded ATS frames (e.g. Greenhouse / iCIMS iframes):** Click the **Grant access** button shown in the status toast, or open the posting directly on the ATS URL and click Save.
+- **Cross-origin embedded ATS frames (e.g. Greenhouse / iCIMS iframes):** RoleQuarry opens a dedicated extension-owned permission page explaining the exact frame host. Click **Grant access and continue** to finish capturing the frame directly, or click **Open direct job link ↗** to open and save the posting on its own tab.
+- **Save All needing a separate detail-tab host:** When Save All encounters detail links on an ungranted host, RoleQuarry pauses on its permission page where you can **Grant access and continue**, **Skip this host**, or **Cancel**. Optional job-site permissions can be removed at any time from **Settings → Optional job-site permissions**.
 - **Sign-in walls / bot checks:** RoleQuarry never bypasses logins or challenges. Complete the browser prompt yourself if authorized, then click Save again.

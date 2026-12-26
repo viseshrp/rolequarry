@@ -27,7 +27,7 @@ Download and unzip the newer release into the same folder (replacing old files),
    python app/capture_auth.py --private /path/to/private issue --label "Desktop Chrome"
    ```
 2. Click the RoleQuarry toolbar icon (or open Extension Options).
-3. Enter your hub's HTTPS root URL (for example `https://hub.example.org:8139`) and paste the save-only key.
+3. Enter your hub’s trusted HTTPS root URL (for example `https://hub.example.org:8139`). Paste the save-only key or use **Import a save-only key from a local file** to select the issue command’s JSON output. For a file, redirect output to a new private file with mode 0600. Remove it after pairing. Never share the key.
 4. Click **Test Connection** to approve host access for that exact origin and run a non-writing `HEAD /api/v1/captures` check.
 5. Click **Save Settings**, return to your job tab, and click the toolbar icon once to save.
 

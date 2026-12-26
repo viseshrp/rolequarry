@@ -10,9 +10,9 @@ Statuses distinguish verified evidence honestly:
 
 | Platform | Single Save | Save All | Verification Status | Known Notes & Gaps |
 | --- | --- | --- | --- | --- |
-| LinkedIn Jobs | Supported (detail & split-pane) | Supported (current page finite cards) | Fixture tested (see release report for live checks) | Preserves real numeric job ID when address bar holds search URL; verifies panel swap and skips recommendation sections. |
+| LinkedIn Jobs | Supported (detail, legacy & `componentkey` split panes) | Supported (incremental virtual-list scan) | Fixture tested (see release notes for live checks) | Preserves real numeric job ID when address bar holds search URL; supports `componentkey` cards and `"About the job"` scoping; verifies panel swap and skips recommendation sections. |
 | Indeed | Supported (`viewjob` & split-pane) | Supported (current page finite cards) | Fixture tested | Uses `jk`/`vjk` identifiers; site bot verification checkpoints pause capture cleanly. |
-| Glassdoor | Supported (detail & split-pane) | Supported (current page finite cards) | Fixture tested | Uses `jl`/`jobListingId`; login walls or bot challenges are reported honestly without bypass. |
+| Glassdoor | Supported (detail & split-pane) | Supported (current page finite cards) | Fixture tested | Uses `jl`/`jobListingId` and preserves job-listing permalinks; login walls or bot challenges are reported honestly without bypass. |
 | Workday | Supported | Supported (current page links) | Fixture tested | Captures tenant + requisition ID (`data-automation-id`); multi-step SPA renders waited with bounded checks. |
 | Greenhouse & embedded (`?gh_jid=`) | Supported | Supported (current page links) | Fixture tested | Handles hosted boards, `?gh_jid=` embeds, and detects cross-origin embedded iframes with explicit permission prompt. |
 | Lever | Supported | Supported | Fixture tested | Captures tenant + posting UUID and canonical URL. |

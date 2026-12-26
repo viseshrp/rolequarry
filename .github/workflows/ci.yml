@@ -30,7 +30,16 @@ jobs:
           python -m pip install -r requirements-worker.txt
 
       - name: Run RoleQuarry unit tests
-        run: python -m unittest discover -s tests
+        env:
+          PYTHONPATH: app
+        run: |
+          python - <<'PY'
+          import unittest
+          tests = unittest.defaultTestLoader.discover("tests", pattern="test_captures.py")
+          if tests.countTestCases() < 17:
+              raise SystemExit("Browser capture tests missing or incomplete")
+          PY
+          python -m unittest discover -s tests
 
       - name: Validate Compose config
         run: docker compose --profile crawl config --quiet
@@ -168,9 +177,10 @@ jobs:
       - name: Resolve zip path
         id: zip_path
         run: |
-          ZIP=$(find .output -name "*.zip" -print -quit)
-          if [ -z "$ZIP" ]; then
-            echo "No zip file found in .output."
+          VERSION=$(node -p "require('./package.json').version")
+          ZIP=".output/rolequarry-extension-${VERSION}-chrome.zip"
+          if [ ! -s "$ZIP" ]; then
+            echo "Expected versioned Chrome ZIP was not found."
             exit 1
           fi
           echo "path=$ZIP" >> "$GITHUB_OUTPUT"

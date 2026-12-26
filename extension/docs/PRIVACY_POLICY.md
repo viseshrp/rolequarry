@@ -9,7 +9,8 @@
 
 ## Local storage
 
-- Only your configured hub URL and masked save-only API key are stored locally in `chrome.storage.local` with `TRUSTED_CONTEXTS` access level enabled before writing.
+- The hub URL, save-only key and configuration timestamp are stored locally in `chrome.storage.local` with `TRUSTED_CONTEXTS` access. The form masks the key. Local storage contains its usable value.
+- Optional JSON import reads one user-selected key file locally. Only the save-only key is used for authentication. The file is never uploaded. Delete the temporary file once paired.
 - Settings are never synced to Chrome Sync and never exposed to web pages or injected scripts.
 - Job postings, source HTML, screenshots, browser cookies, session exports, and retry queues are **never** stored persistently on disk.
 
@@ -21,4 +22,4 @@
 | `scripting` | Injects the on-demand job extractor (`capture.js`) only when triggered by the user; no always-running content scripts exist. |
 | `contextMenus` | Registers **Save All jobs on this page** on the extension toolbar icon's context menu. |
 | `storage` | Persists the user's configured hub URL and save-only API key locally in trusted extension contexts only. |
-| `optional_host_permissions` | Requests access at runtime only for the exact configured hub origin (and, on explicit user gesture, an embedded job-board iframe or detail-tab origin if needed). No `<all_urls>` access is granted at install. |
+| `optional_host_permissions` | Requests access at runtime only for the exact configured hub origin (and, through the extension's explicit permission page, an embedded job-board iframe or detail-tab origin when needed). Optional job-site grants are kept separate from the hub permission and can be removed at any time in Options. No `<all_urls>` access is granted at install. |
